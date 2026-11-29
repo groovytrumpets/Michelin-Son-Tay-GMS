@@ -9,6 +9,9 @@ import com.g42.platform.gms.warehouse.domain.repository.WarehouseDetailProjectio
 import com.g42.platform.gms.warehouse.domain.repository.WarehouseRepo;
 import com.g42.platform.gms.warehouse.infrastructure.entity.CatalogItemJpa;
 import com.g42.platform.gms.warehouse.infrastructure.entity.InventoryJpa;
+import jakarta.persistence.criteria.CriteriaBuilder;
+import jakarta.persistence.criteria.Expression;
+import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
 import jakarta.persistence.criteria.Subquery;
 import com.g42.platform.gms.warehouse.infrastructure.mapper.*;
@@ -24,6 +27,7 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Repository;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.LinkedHashSet;
@@ -61,6 +65,27 @@ public class WarehouseRepoImpl implements WarehouseRepo {
     @Autowired
     private CatalogItemJpaMapper catalogItemJpaMapper;
 
+    /** Ký tự coi như "không có" khi so khớp kiểu bỏ dấu ngăn cách (Java và SQL phải dùng CÙNG bộ này). */
+    private static final String[] SEARCH_SEPARATORS = {" ", "/", "-", ".", "_", ","};
+    /** Trường so khớp kiểu bỏ dấu ngăn cách — chỉ trường ngắn, không đụng searchKey 2000 ký tự. */
+    private static final String[] COMPACT_SEARCH_FIELDS = {"itemName", "sku", "partNumber", "barcode"};
+
+    static String compactSearchText(String text) {
+        String result = text;
+        for (String separator : SEARCH_SEPARATORS) {
+            result = result.replace(separator, "");
+        }
+        return result;
+    }
+
+    private static Expression<String> stripSearchSeparators(CriteriaBuilder cb, Expression<String> expr) {
+        Expression<String> result = expr;
+        for (String separator : SEARCH_SEPARATORS) {
+            result = cb.function("replace", String.class, result, cb.literal(separator), cb.literal(""));
+        }
+        return result;
+    }
+
     @Override
     public Page<CatalogItem> getListOfCatalogItems
             (int page, int size, CatalogItemType itemType, Boolean isActive, String search, Integer brandId, Integer productLineId, Integer categoryId, BigDecimal minPrice, BigDecimal maxPrice, String sortBy, String vehicleBrand, String vehicleModel, Collection<Integer> warehouseIds, Collection<Integer> categoryIds)
@@ -87,18 +112,30 @@ public class WarehouseRepoImpl implements WarehouseRepo {
                     Arrays.asList(search.trim().toLowerCase(Locale.ROOT).split("\\s+")));
             for (String token : tokens) {
                 String like = "%" + token + "%";
-                specification = specification.and((root, query, cb) ->
-                        cb.or(
-                                cb.like(cb.lower(root.get("itemName")), like),
-                                cb.like(cb.lower(root.get("sku")), like),
-                                cb.like(cb.lower(root.get("partNumber")), like),
-                                cb.like(cb.lower(root.get("barcode")), like),
-                                cb.like(cb.lower(root.get("compatibleCars")), like),
-                                // Precomputed blob (name/sku/codes/brand/category/product line/specs) — catches
-                                // matches that the individual-field LIKEs above miss, e.g. brand or category name.
-                                cb.like(root.get("searchKey"), like)
-                        )
-                );
+                // Bỏ dấu ngăn cách để "165/65R14", "165/65/R14", "165/65 R14", "16565r14" khớp nhau:
+                // tên lốp trong kho viết không thống nhất (Kumho/Marshal "165/65/R14", Michelin/BS
+                // "165/65R14"), mã phụ tùng cũng lúc có lúc không gạch ngang.
+                String compact = compactSearchText(token);
+                boolean useCompact = compact.length() >= 3
+                        && (!compact.equals(token) || compact.chars().anyMatch(Character::isDigit));
+                String compactLike = "%" + compact + "%";
+                specification = specification.and((root, query, cb) -> {
+                    List<Predicate> anyField = new ArrayList<>(List.of(
+                            cb.like(cb.lower(root.get("itemName")), like),
+                            cb.like(cb.lower(root.get("sku")), like),
+                            cb.like(cb.lower(root.get("partNumber")), like),
+                            cb.like(cb.lower(root.get("barcode")), like),
+                            cb.like(cb.lower(root.get("compatibleCars")), like),
+                            // Precomputed blob (name/sku/codes/brand/category/product line/specs) — catches
+                            // matches that the individual-field LIKEs above miss, e.g. brand or category name.
+                            cb.like(root.get("searchKey"), like)));
+                    if (useCompact) {
+                        for (String field : COMPACT_SEARCH_FIELDS) {
+                            anyField.add(cb.like(stripSearchSeparators(cb, cb.lower(root.get(field))), compactLike));
+                        }
+                    }
+                    return cb.or(anyField.toArray(new Predicate[0]));
+                });
             }
         }
         // Lọc kho ở server: trước đây FE tải 500 mục mới nhất rồi lọc kho phía client, nên
