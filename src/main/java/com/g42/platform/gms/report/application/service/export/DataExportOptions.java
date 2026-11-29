@@ -10,6 +10,8 @@ import java.util.Set;
  * @param branchId             null = mọi xưởng (tồn kho không theo xưởng — kho dùng chung)
  * @param activeCustomersOnly  true = chỉ khách có phiếu / lượt sổ cũ trong kỳ; false = cả danh bạ
  * @param includeLegacy        kèm sổ dịch vụ cũ (tab riêng, tiền luôn tách khỏi doanh thu hoá đơn)
+ * @param audience             null = cả đại lý / garage lẫn khách lẻ; khác null = chỉ phiếu, lượt sổ cũ và hồ sơ
+ *                             khách thuộc nhóm đó (tồn kho không lọc)
  */
 public record DataExportOptions(
         LocalDate from,
@@ -18,7 +20,8 @@ public record DataExportOptions(
         DateBasis basis,
         Integer branchId,
         boolean activeCustomersOnly,
-        boolean includeLegacy) {
+        boolean includeLegacy,
+        CustomerAudience audience) {
 
     public enum DateBasis {
         /** Phiếu có ngày tiếp nhận trong kỳ — giống /customer-report. Hoá đơn chưa thu vẫn tính doanh thu. */

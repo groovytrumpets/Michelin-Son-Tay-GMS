@@ -923,9 +923,19 @@ public class StockIssueService {
                 .findActiveByWarehouseAndItem(issue.getWarehouseId(), itemId)
                 .orElse(null);
 
+        // Lô đã chọn ở báo giá được lấy trước, phần còn thiếu lấy tiếp theo FIFO từ các lô khác
+        // của kho. Trước đây chỉ lấy đúng lô đã chọn: lô đó hết (bị dòng khác dùng mất, hoặc
+        // tăng số lượng sau khi chọn lô) thì phần thiếu thành dòng "không lô" (entryItemId=0)
+        // dù kho còn lô khác — xác nhận xuất trừ đủ tồn kho nhưng lô không trừ, tồn kho lệch
+        // khỏi tổng lô và lần sửa mặt hàng sau đó tự trừ lô / sinh phiếu "Điều chỉnh tồn kho".
         List<StockEntryItem> lots = new ArrayList<>();
         if (selectedEntryItemId != null && selectedEntryItemId > 0) {
             stockEntryRepo.findItemById(selectedEntryItemId).ifPresent(lots::add);
+            for (StockEntryItem fifoLot : stockEntryRepo.findFifoLots(issue.getWarehouseId(), itemId)) {
+                if (!selectedEntryItemId.equals(fifoLot.getEntryItemId())) {
+                    lots.add(fifoLot);
+                }
+            }
         } else {
             lots = stockEntryRepo.findFifoLots(issue.getWarehouseId(), itemId);
         }

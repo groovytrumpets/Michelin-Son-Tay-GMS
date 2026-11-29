@@ -13,6 +13,7 @@ import com.g42.platform.gms.common.service.SensitiveActionVerificationService.St
 import com.g42.platform.gms.common.service.SensitiveActionVerificationService.VerificationFailedException;
 import com.g42.platform.gms.report.api.dto.DataExportRequest;
 import com.g42.platform.gms.report.application.service.DataExportService;
+import com.g42.platform.gms.report.application.service.export.CustomerAudience;
 import com.g42.platform.gms.report.application.service.export.DataExportOptions;
 import com.g42.platform.gms.report.application.service.export.DataExportOptions.DateBasis;
 import com.g42.platform.gms.report.application.service.export.DataExportType;
@@ -197,7 +198,8 @@ public class DataExportController {
         DateBasis basis = "PAID".equalsIgnoreCase(body.dateBasis()) ? DateBasis.PAID : DateBasis.RECEIVED;
         return new DataExportOptions(from, to, types, basis, body.branchId(),
                 "ACTIVE".equalsIgnoreCase(body.customerScope()),
-                body.includeLegacy() == null || body.includeLegacy());
+                body.includeLegacy() == null || body.includeLegacy(),
+                CustomerAudience.parseFilter(body.customerAudience()));
     }
 
     private String describe(DataExportOptions o) {
@@ -206,7 +208,8 @@ public class DataExportController {
                 + ", " + (o.branchId() == null ? "mọi xưởng" : "xưởng " + branchDirectory.nameOf(o.branchId()))
                 + ", gồm " + o.types().stream().map(DataExportType::label).collect(Collectors.joining(" / "))
                 + (o.has(DataExportType.CUSTOMERS) ? (o.activeCustomersOnly() ? " (khách có phát sinh)" : " (cả danh bạ)") : "")
-                + (o.includeLegacy() ? ", kèm sổ cũ" : "");
+                + (o.includeLegacy() ? ", kèm sổ cũ" : "")
+                + (o.audience() != null ? ", chỉ " + o.audience().label().toLowerCase(Locale.ROOT) : "");
     }
 
     /** @param targetId OK | FAILED cho lượt tải file (lịch sử trên màn đọc cột này), null cho việc khác. */

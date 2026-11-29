@@ -715,8 +715,15 @@ public class CatalogItemService {
                 int warehouseSection = audit.mark();
                 itemQuantityPolicy.validateScale(quantityRules, whDto.getQuantity(), "Tồn kho");
                 itemQuantityPolicy.validateScale(quantityRules, whDto.getReservedQuantity(), "Hàng giữ");
-                if (Boolean.TRUE.equals(catalogItem.getTracksSerial())) {
-                    guardSerialStockEdit(inventory, whDto);
+                // Phải đo TRƯỚC khi ghi đè: người dùng có thật sự sửa số tồn / lô ở kho này không.
+                // Màn sửa gửi lại nguyên tồn kho + lô cả khi chỉ đổi tên, nên trước đây mọi lần lưu
+                // đều chạy cân lô — mặt hàng nào đang lệch sẵn là tự sinh phiếu nhập "Điều chỉnh
+                // tồn kho" (DC-...) hoặc tự trừ lô, dù người dùng không đụng tới số lượng.
+                boolean stockEdited = isStockEdited(inventory, whDto);
+                if (stockEdited && Boolean.TRUE.equals(catalogItem.getTracksSerial())) {
+                    throw new WarehouseException("Sản phẩm theo dõi serial không sửa tay số lượng tồn/lô được — "
+                            + "hãy nhập kho, xuất kho hoặc hoàn hàng để số serial luôn khớp tồn kho",
+                            WarehouseErrorCode.INVALID_SERIAL);
                 }
                 if (whDto.getQuantity() != null) {
                     inventory.setQuantity(whDto.getQuantity());
@@ -801,8 +808,11 @@ public class CatalogItemService {
                     }
                 }
 
-                // Chốt lại: tồn kho luôn phải bằng tổng số còn lại của các lô.
-                syncInventoryWithLots(itemId, whDto.getWarehouseId(), inventory, quantityBefore, staffId, audit);
+                // Chốt lại: tồn kho luôn phải bằng tổng số còn lại của các lô — nhưng CHỈ khi người
+                // dùng vừa sửa tồn/lô ở kho này. Chỉ đổi tên, giá, mô tả... thì để nguyên tồn và lô.
+                if (stockEdited) {
+                    syncInventoryWithLots(itemId, whDto.getWarehouseId(), inventory, quantityBefore, staffId, audit);
+                }
 
                 // Dòng tồn kho của kho đứng trước các dòng lô/giá của chính kho đó
                 if (!Qty.eq(quantityBefore, inventory.getQuantity())) {
@@ -1039,27 +1049,28 @@ public class CatalogItemService {
      * Hàng theo serial không được sửa số lượng tồn/lô bằng tay: số serial còn trong kho
      * phải khớp số còn lại của lô, nên tăng giảm hàng phải đi qua phiếu nhập/xuất/hoàn.
      */
-    private void guardSerialStockEdit(InventoryJpa inventory, WarehouseUpdateDto whDto) {
-        boolean quantityChanged = whDto.getQuantity() != null
-                && !Qty.eq(whDto.getQuantity(), inventory.getQuantity());
-        boolean lotChanged = false;
-        if (whDto.getLots() != null) {
-            for (LotUpdateDto lotDto : whDto.getLots()) {
-                if (lotDto.getEntryItemId() == null) {
-                    lotChanged = lotChanged || Qty.isPositive(lotDto.getRemainingQuantity());
-                    continue;
-                }
-                if (lotDto.getRemainingQuantity() == null) continue;
-                BigDecimal current = stockEntryItemJpaRepo.findById(lotDto.getEntryItemId())
-                        .map(StockEntryItemJpa::getRemainingQuantity).orElse(null);
-                lotChanged = lotChanged || !Qty.eq(current, lotDto.getRemainingQuantity());
+    /**
+     * true nếu dòng kho gửi lên khác số đang lưu: số tồn khác, có lô mới số lượng > 0, hoặc
+     * số còn lại của một lô cũ khác. So với DB (chưa ghi đè) nên phải gọi trước khi áp thay đổi.
+     */
+    private boolean isStockEdited(InventoryJpa inventory, WarehouseUpdateDto whDto) {
+        if (whDto.getQuantity() != null && !Qty.eq(whDto.getQuantity(), inventory.getQuantity())) {
+            return true;
+        }
+        if (whDto.getLots() == null) {
+            return false;
+        }
+        for (LotUpdateDto lotDto : whDto.getLots()) {
+            if (lotDto.getEntryItemId() == null) {
+                if (Qty.isPositive(lotDto.getRemainingQuantity())) return true;
+                continue;
             }
+            if (lotDto.getRemainingQuantity() == null) continue;
+            BigDecimal current = stockEntryItemJpaRepo.findById(lotDto.getEntryItemId())
+                    .map(StockEntryItemJpa::getRemainingQuantity).orElse(null);
+            if (!Qty.eq(current, lotDto.getRemainingQuantity())) return true;
         }
-        if (quantityChanged || lotChanged) {
-            throw new WarehouseException("Sản phẩm theo dõi serial không sửa tay số lượng tồn/lô được — "
-                    + "hãy nhập kho, xuất kho hoặc hoàn hàng để số serial luôn khớp tồn kho",
-                    WarehouseErrorCode.INVALID_SERIAL);
-        }
+        return false;
     }
 
     // ─── Tồn kho luôn đi kèm lô ────────────────────────────────────────────────

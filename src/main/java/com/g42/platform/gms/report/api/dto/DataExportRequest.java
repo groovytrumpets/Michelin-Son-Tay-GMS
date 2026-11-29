@@ -13,6 +13,7 @@ import java.util.List;
  * @param branchId      null = mọi xưởng
  * @param customerScope ALL (mặc định) | ACTIVE — chỉ khách có phiếu / lượt sổ cũ trong kỳ
  * @param includeLegacy null = có
+ * @param customerAudience ALL (mặc định) | DEALER — chỉ đại lý / garage | RETAIL — chỉ khách lẻ
  */
 public record DataExportRequest(
         String exportToken,
@@ -22,5 +23,6 @@ public record DataExportRequest(
         String dateBasis,
         Integer branchId,
         String customerScope,
-        Boolean includeLegacy) {
+        Boolean includeLegacy,
+        String customerAudience) {
 }

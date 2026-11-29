@@ -6,6 +6,7 @@ import com.g42.platform.gms.billing.infrastructure.repository.ServiceBillJpaRepo
 import com.g42.platform.gms.branch.service.BranchDirectory;
 import com.g42.platform.gms.customerimport.infrastructure.entity.LegacyVisitJpa;
 import com.g42.platform.gms.customerimport.infrastructure.repository.LegacyVisitRepository;
+import com.g42.platform.gms.report.application.service.export.CustomerAudience;
 import com.g42.platform.gms.report.application.service.export.DataExportOptions;
 import com.g42.platform.gms.report.application.service.export.DataExportOptions.DateBasis;
 import com.g42.platform.gms.report.application.service.export.DataExportType;
@@ -67,6 +68,9 @@ import java.util.stream.Stream;
  *   <li>Sổ dịch vụ cũ ở tab riêng, tiền KHÔNG cộng vào doanh thu hoá đơn (tiền chép tay).</li>
  *   <li>Tồn kho và danh bạ là số tại thời điểm xuất, không theo kỳ; tồn kho không lọc xưởng vì
  *       kho dùng chung.</li>
+ *   <li>Đối tượng khách ({@link CustomerAudience}): đại lý / garage hoặc khách lẻ, suy từ hồ sơ khách
+ *       LÚC XUẤT (không lưu theo phiếu). Lọc đối tượng thì áp cho phiếu, sổ cũ và danh bạ; tồn kho
+ *       không lọc.</li>
  * </ul>
  */
 @Slf4j
@@ -101,10 +105,13 @@ public class DataExportService {
         boolean needScope = o.has(DataExportType.CUSTOMERS) || o.has(DataExportType.PRODUCT_REVENUE)
                 || o.has(DataExportType.TICKETS) || o.has(DataExportType.PROFIT);
         Scope scope = needScope ? loadScope(o) : new Scope();
-        List<LegacyVisitJpa> legacy = o.includeLegacy()
+        List<LegacyVisitJpa> loadedLegacy = o.includeLegacy()
                 && (o.has(DataExportType.CUSTOMERS) || o.has(DataExportType.TICKETS))
                 ? loadLegacy(o) : List.of();
-        loadPeople(scope, legacy);
+        loadPeople(scope, loadedLegacy);
+        List<LegacyVisitJpa> legacy = o.audience() == null ? loadedLegacy : loadedLegacy.stream()
+                .filter(v -> audienceOf(scope, v.getCustomerId()) == o.audience())
+                .toList();
 
         Map<String, Integer> sheetRows = new LinkedHashMap<>();
         Overview ov = new Overview();
@@ -177,6 +184,10 @@ public class DataExportService {
         }
         tickets.values().removeIf(t -> Boolean.TRUE.equals(t.getIsDeleted())
                 || (o.branchId() != null && !o.branchId().equals(t.getBranchId())));
+        if (o.audience() != null && !tickets.isEmpty()) {
+            loadAudiences(s, tickets.values().stream().map(ServiceTicketJpa::getCustomerId).toList());
+            tickets.values().removeIf(t -> audienceOf(s, t) != o.audience());
+        }
         if (tickets.isEmpty()) {
             return s;
         }
@@ -346,6 +357,17 @@ public class DataExportService {
         queryIn("SELECT vehicle_id, license_plate, brand, model FROM vehicle WHERE vehicle_id IN (:ids)",
                 vehicleIds, rs -> s.vehicles.put(rs.getInt("vehicle_id"),
                         new Car(nz(rs.getString("license_plate")), nz(rs.getString("brand")), nz(rs.getString("model")))));
+        loadAudiences(s, customerIds);
+    }
+
+    /** Đối tượng khách (đại lý / garage hay khách lẻ) — chỉ đọc những hồ sơ chưa nạp. */
+    private void loadAudiences(Scope s, Collection<Integer> customerIds) {
+        List<Integer> missing = customerIds.stream()
+                .filter(id -> id != null && !s.audiences.containsKey(id))
+                .toList();
+        queryIn("SELECT customer_id, customer_type, is_dealer FROM customer_profile WHERE customer_id IN (:ids)",
+                missing, rs -> s.audiences.put(rs.getInt("customer_id"),
+                        CustomerAudience.of(rs.getString("customer_type"), rs.getBoolean("is_dealer"))));
     }
 
     private Map<Integer, List<Line>> loadLines(Collection<Integer> estimateIds) {
@@ -483,7 +505,7 @@ public class DataExportService {
         List<CustomerRow> customers = new ArrayList<>();
         each("""
                 SELECT cp.customer_id, cp.customer_code, cp.full_name, cp.phone, cp.email, cp.dob, cp.gender,
-                       cp.customer_type, cp.is_company, cp.company_name, cp.tax_code, cp.address, cp.ward_name,
+                       cp.customer_type, cp.is_dealer, cp.is_company, cp.company_name, cp.tax_code, cp.address, cp.ward_name,
                        cp.district_name, cp.province_name, cp.identity_card, cg.name AS group_name,
                        cp.notification_channel, cp.do_not_contact, cp.contact_name, cp.contact_phone,
                        cp.note, cp.created_at, pts.current_rank, pts.total_points
@@ -558,7 +580,7 @@ public class DataExportService {
         List<Col> cols = new ArrayList<>(List.of(
                 Col.integer("STT"), Col.text("Mã KH", 14), Col.text("Họ tên", 28), Col.text("SĐT chính", 14),
                 Col.text("SĐT khác", 22), Col.text("Email", 28), Col.text("Loại khách", 12),
-                Col.text("Tên công ty", 26), Col.text("Mã số thuế", 14), Col.text("Giới tính", 9),
+                Col.text("Đối tượng", 15), Col.text("Tên công ty", 26), Col.text("Mã số thuế", 14), Col.text("Giới tính", 9),
                 Col.date("Ngày sinh"), Col.wrap("Địa chỉ", 40), Col.text("CCCD / CMND", 15),
                 Col.text("Nhóm khách", 16), Col.text("Hạng", 10), Col.integer("Điểm tích luỹ"),
                 Col.text("Kênh nhận thông báo", 12), Col.text("Không liên hệ", 10),
@@ -576,6 +598,7 @@ public class DataExportService {
         List<CustomerRow> exported = new ArrayList<>();
         int stt = 1;
         for (CustomerRow c : customers) {
+            if (o.audience() != null && c.audience != o.audience()) continue;
             long inRange = rangeCount.getOrDefault(c.id, new long[1])[0];
             long legacyInRange = rangeLegacyCount.getOrDefault(c.id, new long[1])[0];
             if (o.activeCustomersOnly() && inRange == 0 && legacyInRange == 0) continue;
@@ -590,7 +613,7 @@ public class DataExportService {
 
             List<Object> values = new ArrayList<>(List.of(
                     stt++, c.code, c.name, c.phone, String.join(", ", phones), c.email, customerTypeLabel(c.type),
-                    c.companyName, c.taxCode, genderLabel(c.gender)));
+                    c.audience.label(), c.companyName, c.taxCode, genderLabel(c.gender)));
             values.add(c.dob);
             values.addAll(List.of(c.address, c.identityCard, c.groupName, rankLabel(c.rank)));
             values.add(c.points);
@@ -655,6 +678,7 @@ public class DataExportService {
         for (TicketCtx c : s.tickets) {
             if (!c.counted) continue;
             Integer ticketId = c.t.getServiceTicketId();
+            boolean dealer = audienceOf(s, c.t) == CustomerAudience.DEALER;
             Map<Integer, IssueAgg> issues = s.issues.getOrDefault(ticketId, Map.of());
             Set<Integer> costed = new HashSet<>();
             for (Line l : c.lines) {
@@ -673,6 +697,7 @@ public class DataExportService {
                 p.tax = p.tax.add(l.tax);
                 p.lineTotal = p.lineTotal.add(l.finalPrice);
                 p.revenue = p.revenue.add(l.allocated);
+                p.addAudienceRevenue(dealer, l.allocated);
                 if (c.paid) p.paidRevenue = p.paidRevenue.add(l.allocated);
                 p.netRevenue = p.netRevenue.add(l.allocatedNet);
                 if (l.outsource) p.outsource = p.outsource.add(l.laborCost);
@@ -702,6 +727,7 @@ public class DataExportService {
                         k -> new ProductAgg("", "(Hoá đơn không có dòng báo giá để chia)", "OTHER", NO_CATEGORY, ""));
                 p.tickets.add(ticketId);
                 p.revenue = p.revenue.add(c.revenue);
+                p.addAudienceRevenue(dealer, c.revenue);
                 if (c.paid) p.paidRevenue = p.paidRevenue.add(c.revenue);
                 p.netRevenue = p.netRevenue.add(c.netRevenue);
             }
@@ -717,12 +743,14 @@ public class DataExportService {
                 Col.qty("Số lượng bán"), Col.qty("Số lượng tặng"), Col.money("Đơn giá bình quân"),
                 Col.money("Thành tiền trước giảm"), Col.money("Giảm giá trên dòng"), Col.money("Thuế VAT"),
                 Col.money("Thành tiền theo báo giá"), Col.money("Doanh thu (phân bổ theo hoá đơn)"),
+                Col.money("Trong đó đại lý / garage"), Col.money("Trong đó khách lẻ"),
                 Col.money("Trong đó đã thu"), Col.percent("Tỷ trọng doanh thu")));
         int stt = 1;
         for (ProductAgg p : sorted(products, Comparator.comparing((ProductAgg a) -> a.revenue).reversed())) {
             sheet.row(stt++, p.sku, p.name, kindLabel(p.kind), p.category, p.unit, p.tickets.size(),
                     p.qty, p.giftQty, p.qty.signum() > 0 ? p.lineTotal.divide(p.qty, 0, RoundingMode.HALF_UP) : null,
-                    p.gross, p.discount, p.tax, p.lineTotal, p.revenue, p.paidRevenue, ratio(p.revenue, total));
+                    p.gross, p.discount, p.tax, p.lineTotal, p.revenue, p.dealerRevenue, p.retailRevenue,
+                    p.paidRevenue, ratio(p.revenue, total));
         }
         sheet.finish();
         sheetRows.put("Doanh thu sản phẩm", sheet.rowCount());
@@ -750,7 +778,8 @@ public class DataExportService {
 
     private void writeTickets(XlsxWriter x, Scope s, Map<String, Integer> sheetRows) {
         XlsxWriter.Table sheet = x.table("Phiếu dịch vụ", List.of(
-                Col.integer("STT"), Col.text("Mã phiếu", 16), Col.text("Loại phiếu", 13), Col.text("Xưởng", 16),
+                Col.integer("STT"), Col.text("Mã phiếu", 16), Col.text("Loại phiếu", 13), Col.text("Đối tượng", 15),
+                Col.text("Xưởng", 16),
                 Col.dateTime("Ngày tiếp nhận"), Col.dateTime("Hẹn trả xe"), Col.dateTime("Ngày hoàn thành"),
                 Col.dateTime("Ngày giao xe"), Col.text("Trạng thái", 15), Col.text("Nhập bù", 14),
                 Col.text("Mã KH", 14), Col.text("Khách hàng", 26), Col.text("SĐT", 14), Col.text("Biển số", 13),
@@ -769,7 +798,7 @@ public class DataExportService {
             BigDecimal discount = money ? nvl(c.bill.getDiscountAmount()) : null;
             BigDecimal subtotal = money
                     ? (c.bill.getSubTotal() != null ? c.bill.getSubTotal() : total.add(discount)) : null;
-            sheet.row(stt++, nz(t.getTicketCode()), ticketTypeLabel(t.getTicketType()),
+            sheet.row(stt++, nz(t.getTicketCode()), ticketTypeLabel(t.getTicketType()), audienceOf(s, t).label(),
                     branchDirectory.nameOf(t.getBranchId()), t.getReceivedAt(), t.getEstimatedDeliveryAt(),
                     t.getCompletedAt(), t.getDeliveredAt(), ticketStatusLabel(t), backfillLabel(t),
                     person.code, person.name, person.phone, car != null ? car.plate : "",
@@ -786,7 +815,7 @@ public class DataExportService {
         XlsxWriter.Table sheet = x.table("Chi tiết hạng mục", List.of(
                 Col.integer("STT"), Col.text("Mã phiếu", 16), Col.dateTime("Ngày tiếp nhận"),
                 Col.text("Trạng thái phiếu", 15), Col.text("Thanh toán", 15), Col.text("Khách hàng", 26),
-                Col.text("Biển số", 13), Col.text("Danh mục", 20), Col.text("SKU", 14),
+                Col.text("Đối tượng", 15), Col.text("Biển số", 13), Col.text("Danh mục", 20), Col.text("SKU", 14),
                 Col.wrap("Tên hạng mục", 40), Col.text("Loại", 14), Col.text("ĐVT", 8), Col.qty("Số lượng"),
                 Col.money("Đơn giá"), Col.money("Thành tiền trước giảm"), Col.money("Giảm giá"),
                 Col.money("Thuế VAT"), Col.money("Thành tiền"), Col.text("Hàng tặng", 9),
@@ -798,9 +827,10 @@ public class DataExportService {
             Car car = c.t.getVehicleId() != null ? s.vehicles.get(c.t.getVehicleId()) : null;
             String status = ticketStatusLabel(c.t);
             String payment = paymentLabel(c);
+            String audience = audienceOf(s, c.t).label();
             for (Line l : c.lines) {
                 sheet.row(stt++, nz(c.t.getTicketCode()), c.t.getReceivedAt(), status, payment, person.name,
-                        car != null ? car.plate : "", l.category, l.sku, l.name, kindLabel(l.kind), l.unit,
+                        audience, car != null ? car.plate : "", l.category, l.sku, l.name, kindLabel(l.kind), l.unit,
                         l.qty, l.unitPrice, l.totalPrice, l.discount, l.tax, l.finalPrice,
                         l.gift ? "Có" : "", l.tradeIn ? "Có" : "", l.outsource ? "Có" : "",
                         l.outsource ? l.laborCost : null, l.checked ? "Có" : "Chưa");
@@ -813,8 +843,8 @@ public class DataExportService {
     private void writeLegacy(XlsxWriter x, Scope s, List<LegacyVisitJpa> legacy, Map<String, Integer> sheetRows) {
         XlsxWriter.Table sheet = x.table("Sổ dịch vụ cũ", List.of(
                 Col.integer("STT"), Col.text("Mã sổ", 14), Col.dateTime("Ngày đến"), Col.dateTime("Ngày giao"),
-                Col.text("Mã KH", 14), Col.text("Khách hàng", 26), Col.text("SĐT", 14), Col.text("Biển số", 13),
-                Col.integer("Số km"), Col.wrap("Nội dung dịch vụ", 50), Col.wrap("Ghi chú của khách", 30),
+                Col.text("Mã KH", 14), Col.text("Khách hàng", 26), Col.text("Đối tượng", 15), Col.text("SĐT", 14),
+                Col.text("Biển số", 13), Col.integer("Số km"), Col.wrap("Nội dung dịch vụ", 50), Col.wrap("Ghi chú của khách", 30),
                 Col.money("Thành tiền"), Col.money("Giảm giá"), Col.text("Lệch tiền khi nhập", 12)));
         int stt = 1;
         for (LegacyVisitJpa v : legacy) {
@@ -823,7 +853,7 @@ public class DataExportService {
             String code = nz(v.getLegacyTicketCode()).trim();
             sheet.row(stt++, !code.isEmpty() ? code : "SC-" + v.getLegacyVisitId(), v.getVisitedAt(),
                     v.getDeliveredAt(), person != null ? person.code : "", person != null ? person.name : "",
-                    person != null ? person.phone : "", car != null ? car.plate : "", v.getOdometer(),
+                    audienceOf(s, v.getCustomerId()).label(), person != null ? person.phone : "", car != null ? car.plate : "", v.getOdometer(),
                     nz(v.getServicesText()), nz(v.getCustomerNote()), nvl(v.getTotalAmount()),
                     nvl(v.getDiscountAmount()), Boolean.TRUE.equals(v.getAmountMismatch()) ? "Có" : "");
         }
@@ -833,7 +863,8 @@ public class DataExportService {
 
     private void writeProfitByTicket(XlsxWriter x, Scope s, Map<String, Integer> sheetRows) {
         XlsxWriter.Table sheet = x.table("Biên LN theo phiếu", List.of(
-                Col.integer("STT"), Col.text("Mã phiếu", 16), Col.text("Loại phiếu", 13), Col.text("Xưởng", 16),
+                Col.integer("STT"), Col.text("Mã phiếu", 16), Col.text("Loại phiếu", 13), Col.text("Đối tượng", 15),
+                Col.text("Xưởng", 16),
                 Col.dateTime("Ngày tiếp nhận"), Col.dateTime("Ngày thu tiền"), Col.text("Khách hàng", 26),
                 Col.text("Biển số", 13), Col.text("Thanh toán", 13), Col.money("Doanh thu (gồm VAT)"),
                 Col.money("Thuế VAT"), Col.money("Doanh thu chưa VAT"), Col.money("Giá vốn hàng xuất kho"),
@@ -847,7 +878,7 @@ public class DataExportService {
             List<String> notes = new ArrayList<>();
             if (c.costIncomplete) notes.add("Có hàng chưa xuất kho / xuất không có lô — giá vốn chưa đủ");
             if (!c.allocatable && c.revenue.signum() != 0) notes.add("Không có dòng báo giá — chưa tách được VAT");
-            sheet.row(stt++, nz(c.t.getTicketCode()), ticketTypeLabel(c.t.getTicketType()),
+            sheet.row(stt++, nz(c.t.getTicketCode()), ticketTypeLabel(c.t.getTicketType()), audienceOf(s, c.t).label(),
                     branchDirectory.nameOf(c.t.getBranchId()), c.t.getReceivedAt(), c.paidAt, person.name,
                     car != null ? car.plate : "", paymentLabel(c), c.revenue, c.vat, c.netRevenue, c.goodsCost,
                     c.outsourceCost, c.commission, c.profit, ratio(c.profit, c.netRevenue), String.join("; ", notes));
@@ -993,6 +1024,9 @@ public class DataExportService {
                         : "Gồm cả phiếu chưa thu tiền / chưa lập hoá đơn");
         kv.pair("Xưởng", o.branchId() == null ? "Tất cả xưởng" : branchDirectory.nameOf(o.branchId()), Fmt.TEXT,
                 "Tồn kho không lọc theo xưởng (kho dùng chung)");
+        kv.pair("Đối tượng khách", o.audience() == null ? "Cả đại lý / garage và khách lẻ"
+                        : "Chỉ " + o.audience().label().toLowerCase(java.util.Locale.ROOT), Fmt.TEXT,
+                "Đại lý / garage = hồ sơ loại Đại lý, Garage hoặc có cờ đại lý; còn lại (kể cả khách vãng lai) là khách lẻ. Tồn kho không lọc");
         kv.pair("Dữ liệu xuất", o.types().stream().map(DataExportType::label).collect(Collectors.joining(", ")), Fmt.TEXT);
         kv.pair("Người xuất", actor.name(), Fmt.TEXT);
         kv.pair("Email đã xác minh", actor.maskedEmail(), Fmt.TEXT);
@@ -1020,6 +1054,24 @@ public class DataExportService {
             kv.pair("Chưa thu", revenue.subtract(paidRevenue), Fmt.MONEY);
             kv.pair("Thuế VAT", revenue.subtract(net), Fmt.MONEY);
             kv.pair("Doanh thu chưa VAT", net, Fmt.MONEY);
+
+            if (o.audience() == null) {
+                kv.section("Tách theo đối tượng khách");
+                for (CustomerAudience audience : CustomerAudience.values()) {
+                    List<TicketCtx> group = s.tickets.stream()
+                            .filter(c -> c.counted && audienceOf(s, c.t) == audience).toList();
+                    String label = audience.label();
+                    kv.pair(label + " — phiếu tính doanh thu", (long) group.size(), Fmt.INT);
+                    kv.pair(label + " — doanh thu (gồm VAT)",
+                            group.stream().map(c -> c.revenue).reduce(ZERO, BigDecimal::add), Fmt.MONEY);
+                    if (o.has(DataExportType.PROFIT)) {
+                        BigDecimal groupNet = group.stream().map(c -> c.netRevenue).reduce(ZERO, BigDecimal::add);
+                        BigDecimal groupProfit = group.stream().map(c -> c.profit).reduce(ZERO, BigDecimal::add);
+                        kv.pair(label + " — lợi nhuận gộp", groupProfit, Fmt.MONEY);
+                        kv.pair(label + " — biên lợi nhuận", ratio(groupProfit, groupNet), Fmt.PERCENT);
+                    }
+                }
+            }
 
             if (o.has(DataExportType.PROFIT)) {
                 BigDecimal cost = sumOf(s, c -> c.goodsCost);
@@ -1208,6 +1260,17 @@ public class DataExportService {
         return new Person(!profile.name.isBlank() ? profile.name : WALK_IN, profile.phone, profile.code);
     }
 
+    /** Đối tượng khách của phiếu — phiếu khách vãng lai luôn là khách lẻ. */
+    private static CustomerAudience audienceOf(Scope s, ServiceTicketJpa t) {
+        if (Boolean.TRUE.equals(t.getIsWalkIn())) return CustomerAudience.RETAIL;
+        return audienceOf(s, t.getCustomerId());
+    }
+
+    private static CustomerAudience audienceOf(Scope s, Integer customerId) {
+        return customerId == null ? CustomerAudience.RETAIL
+                : s.audiences.getOrDefault(customerId, CustomerAudience.RETAIL);
+    }
+
     private void queryIn(String sql, Collection<Integer> ids, RowCallbackHandler handler) {
         inChunks(ids, chunk -> jdbc.query(sql, new MapSqlParameterSource("ids", chunk), handler));
     }
@@ -1277,6 +1340,8 @@ public class DataExportService {
         final Map<Integer, Map<Integer, IssueAgg>> issues = new HashMap<>();
         final Map<Integer, Person> customers = new HashMap<>();
         final Map<Integer, Car> vehicles = new HashMap<>();
+        /** customer_id → đại lý / garage hay khách lẻ. */
+        final Map<Integer, CustomerAudience> audiences = new HashMap<>();
     }
 
     private static final class TicketCtx {
@@ -1364,6 +1429,8 @@ public class DataExportService {
         BigDecimal cost = ZERO;
         BigDecimal issuedQty = ZERO;
         BigDecimal outsource = ZERO;
+        BigDecimal dealerRevenue = ZERO;
+        BigDecimal retailRevenue = ZERO;
         boolean costIncomplete;
 
         ProductAgg(String sku, String name, String kind, String category, String unit) {
@@ -1376,6 +1443,14 @@ public class DataExportService {
 
         BigDecimal profit() {
             return netRevenue.subtract(cost).subtract(outsource);
+        }
+
+        void addAudienceRevenue(boolean dealer, BigDecimal amount) {
+            if (dealer) {
+                dealerRevenue = dealerRevenue.add(amount);
+            } else {
+                retailRevenue = retailRevenue.add(amount);
+            }
         }
     }
 
@@ -1422,6 +1497,7 @@ public class DataExportService {
         LocalDateTime createdAt;
         String rank;
         Integer points;
+        CustomerAudience audience;
 
         static CustomerRow of(ResultSet rs) throws SQLException {
             CustomerRow c = new CustomerRow();
@@ -1433,6 +1509,7 @@ public class DataExportService {
             c.dob = rs.getObject("dob", LocalDate.class);
             c.gender = nz(rs.getString("gender"));
             c.type = nz(rs.getString("customer_type"));
+            c.audience = CustomerAudience.of(c.type, rs.getBoolean("is_dealer"));
             String company = nz(rs.getString("company_name")).trim();
             c.companyName = rs.getBoolean("is_company") || !company.isEmpty() ? company : "";
             c.taxCode = nz(rs.getString("tax_code"));

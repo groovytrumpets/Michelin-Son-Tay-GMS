@@ -308,6 +308,19 @@ public class ItemSerialService {
     public List<Integer> restoreForReturn(Integer sourceIssueId, Integer itemId, Integer entryItemId,
                                           BigDecimal quantity,
                                           Integer targetWarehouseId, boolean defective) {
+        return restoreForReturn(sourceIssueId, itemId, entryItemId, quantity, targetWarehouseId, defective, null);
+    }
+
+    /**
+     * Như trên, nhưng chuyển serial sang {@code targetEntryItemId} khi hàng được cộng vào một lô khác
+     * lô gốc (VD hàng lỗi về kho hàng lỗi thì có lô riêng ở kho đó). Serial phải trỏ đúng lô của
+     * kho đang chứa nó, vì xuất kho chọn serial theo lô.
+     */
+    @Transactional
+    public List<Integer> restoreForReturn(Integer sourceIssueId, Integer itemId, Integer entryItemId,
+                                          BigDecimal quantity,
+                                          Integer targetWarehouseId, boolean defective,
+                                          Integer targetEntryItemId) {
         CatalogItemJpa item = catalogItemJpaRepo.findById(itemId).orElse(null);
         if (!ItemQuantityPolicy.tracksSerial(item) || sourceIssueId == null || entryItemId == null) {
             return List.of();
@@ -324,6 +337,7 @@ public class ItemSerialService {
             s.setStatus(defective ? SerialStatus.DEFECTIVE : SerialStatus.IN_STOCK);
             s.setIssueId(null);
             if (targetWarehouseId != null) s.setWarehouseId(targetWarehouseId);
+            if (targetEntryItemId != null) s.setEntryItemId(targetEntryItemId);
         }
         serialRepo.saveAll(restored);
         return restored.stream().map(ItemSerialJpa::getSerialId).toList();

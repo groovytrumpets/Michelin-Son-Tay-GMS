@@ -139,6 +139,7 @@ public class ReturnEntryService {
     private final StaffNotifyService staffNotifyService;
     private final com.g42.platform.gms.warehouse.app.service.serial.ItemSerialService itemSerialService;
     private final com.g42.platform.gms.warehouse.app.service.catalog.ItemQuantityPolicy itemQuantityPolicy;
+    private final ReturnLotSync returnLotSync;
 
     @Transactional
     public ReturnEntryResponse create(CreateReturnEntryRequest request, Integer staffId) {
@@ -519,12 +520,13 @@ public class ReturnEntryService {
      * Xác nhận (confirm) phiếu hoàn.
      *
      * Mục tiêu: khi confirm, phiếu hoàn sẽ thực sự ảnh hưởng tới tồn kho và allocation:
-     * - CUSTOMER_RETURN: tăng `inventory.quantity` (IN), nếu dòng có `entryItemId` thì
-     *   gọi `stockEntryRepo.increaseRemainingQuantity(...)` để cộng lại remainingQuantity của lô;
+     * - CUSTOMER_RETURN: tăng `inventory.quantity` (IN) và cộng lô của CHÍNH kho nhận
+     *   (lô gốc nếu nằm đúng kho, không thì lô mới — xem {@link ReturnLotSync#stockIn});
      *   release/adjust allocation tương ứng (CALL `estimateInternalApi.releaseEstimate` và
      *   `releaseAllocation(...)` để chuyển COMMITTED → RELEASED hoặc tách allocation).
-     * - SUPPLIER_RETURN: giảm `inventory.quantity` (OUT) vì hàng được trả về nhà cung cấp.
-     * - EXCHANGE: kết hợp cả giảm hàng cấp (OUT) và có thể tăng lại lô tương ứng.
+     * - SUPPLIER_RETURN: giảm `inventory.quantity` (OUT) và trừ lô của kho đó tương ứng.
+     * - EXCHANGE: dòng khách trả như CUSTOMER_RETURN; hàng cấp đổi giảm tồn (OUT) và trừ lô.
+     * Tồn kho và lô luôn đi cùng nhau (quy tắc tồn = tổng lô từng kho).
      *
      * Quy trình thực hiện (chi tiết):
      * 1. Kiểm tra trạng thái phiếu là SUBMITTED
@@ -572,6 +574,7 @@ public class ReturnEntryService {
         }
 
         ReturnType type = entry.getReturnType();
+        ReturnLotSync.Session lots = new ReturnLotSync.Session(entry.getReturnCode(), staffId);
 
         // Cập nhật tồn kho và lô cho từng dòng trả
         for (ReturnEntryItem item : returnItems) {
@@ -593,9 +596,10 @@ public class ReturnEntryService {
             // SUPPLIER_RETURN: trả về nhà cung cấp → giảm tồn kho (OUT)
             // CUSTOMER_RETURN: khách trả lại → tăng tồn kho (IN)
             boolean isSupplierReturn = type == ReturnType.SUPPLIER_RETURN;
+            BigDecimal quantityBefore = Qty.nz(inv.getQuantity());
             BigDecimal newQty = isSupplierReturn
-                    ? Qty.subFloorZero(inv.getQuantity(), item.getQuantity())
-                    : Qty.add(inv.getQuantity(), item.getQuantity());
+                    ? Qty.subFloorZero(quantityBefore, item.getQuantity())
+                    : Qty.add(quantityBefore, item.getQuantity());
             InventoryTransactionType txType = isSupplierReturn
                     ? InventoryTransactionType.OUT
                     : InventoryTransactionType.IN;
@@ -603,21 +607,28 @@ public class ReturnEntryService {
             inv.setQuantity(newQty);
             inventoryRepo.save(inv);
 
-            // Ghi audit log
-                saveTransaction(targetWarehouseId, item.getItemId(), item.getEntryItemId(),
-                    txType, item.getQuantity(), newQty, returnId, staffId);
-
-            // Cộng lại remainingQuantity của lô nhập nếu item gắn với lô cụ thể
-            if (item.getEntryItemId() != null) {
-                stockEntryRepo.increaseRemainingQuantity(item.getEntryItemId(), item.getQuantity());
+            // Lô phải đi cùng tồn kho: cùng kho, cùng chiều, cùng số lượng (xem ReturnLotSync).
+            // Trước đây luôn CỘNG lô gốc — sai chiều khi trả NCC, sai kho khi hàng lỗi vào kho lỗi.
+            Integer movedLotId = item.getEntryItemId();
+            if (isSupplierReturn) {
+                returnLotSync.stockOut(lots, targetWarehouseId, item.getItemId(), item.getEntryItemId(),
+                        quantityBefore.subtract(newQty));
+            } else {
+                movedLotId = returnLotSync.stockIn(lots, targetWarehouseId, item.getItemId(), item.getEntryItemId(),
+                        item.getQuantity(), entry.getWarehouseId());
             }
 
-            // Hàng theo serial khách trả: serial đã bán ở phiếu xuất gốc quay về kho (hoặc kho lỗi)
+            // Ghi audit log (thẻ kho ghi đúng lô đã được cộng)
+            saveTransaction(targetWarehouseId, item.getItemId(), movedLotId,
+                    txType, item.getQuantity(), newQty, returnId, staffId);
+
+            // Hàng theo serial khách trả: serial đã bán ở phiếu xuất gốc quay về kho (hoặc kho lỗi),
+            // gắn sang lô vừa được cộng nếu đó là lô mới ở kho lỗi
             if (!isSupplierReturn && item.getSourceIssueItemId() != null && item.getEntryItemId() != null) {
                 Integer sourceIssueId = stockIssueItemRepo.findById(item.getSourceIssueItemId())
                         .map(StockIssueItem::getIssueId).orElse(null);
                 List<Integer> restored = itemSerialService.restoreForReturn(sourceIssueId, item.getItemId(),
-                        item.getEntryItemId(), item.getQuantity(), targetWarehouseId, isDefective);
+                        item.getEntryItemId(), item.getQuantity(), targetWarehouseId, isDefective, movedLotId);
                 item.setSerialIdsJson(itemSerialService.toJson(restored));
             }
         }
@@ -640,14 +651,15 @@ public class ReturnEntryService {
         if (type == ReturnType.EXCHANGE) {
             for (ReturnEntryItem item : exchangeItems) {
                 Inventory inv = getOrCreateInventory(entry.getWarehouseId(), item.getItemId());
-                BigDecimal newQty = Qty.subFloorZero(inv.getQuantity(), item.getQuantity());
+                BigDecimal quantityBefore = Qty.nz(inv.getQuantity());
+                BigDecimal newQty = Qty.subFloorZero(quantityBefore, item.getQuantity());
                 inv.setQuantity(newQty);
                 inventoryRepo.save(inv);
                 saveTransaction(entry.getWarehouseId(), item.getItemId(), item.getEntryItemId(),
                         InventoryTransactionType.OUT, item.getQuantity(), newQty, returnId, staffId);
-                if (item.getEntryItemId() != null) {
-                    stockEntryRepo.increaseRemainingQuantity(item.getEntryItemId(), item.getQuantity());
-                }
+                // Hàng cấp đi thì lô phải GIẢM theo (trước đây lại cộng lô → lô thừa gấp đôi phần cấp)
+                returnLotSync.stockOut(lots, entry.getWarehouseId(), item.getItemId(), item.getEntryItemId(),
+                        quantityBefore.subtract(newQty));
             }
         }
 
