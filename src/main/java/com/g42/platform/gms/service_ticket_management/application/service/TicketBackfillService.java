@@ -90,9 +90,15 @@ import java.util.Set;
 @RequiredArgsConstructor
 public class TicketBackfillService {
 
-    /** Lễ tân/nhân viên thường chỉ được lùi 3 ngày; quản lý/admin tới 30 ngày. */
-    static final int STAFF_MAX_DAYS_BACK = 3;
-    static final int REVIEWER_MAX_DAYS_BACK = 30;
+    /**
+     * Được lùi ngày thực tế tối đa bao nhiêu ngày — như nhau cho mọi vai trò.
+     * Trước 2026-12 là lễ tân 3 ngày / quản lý 30 ngày, nhưng xưởng hay phải nhập lại phiếu giấy
+     * cũ hơn thế và bị chặn ("thời gian xa hệ thống không cho nhập"). Hàng rào chống phiếu khống
+     * thật sự là bước QUẢN LÝ DUYỆT + bắt buộc ảnh chứng từ, nên giới hạn ngày chỉ còn để chặn
+     * gõ nhầm năm.
+     */
+    static final int STAFF_MAX_DAYS_BACK = 365;
+    static final int REVIEWER_MAX_DAYS_BACK = 365;
     /** Cho phép lệch đồng hồ máy trạm vài phút khi chọn "ngày giờ thực tế". */
     private static final long FUTURE_TOLERANCE_MINUTES = 5;
     private static final int REASON_MAX_LENGTH = 500;
@@ -467,7 +473,8 @@ public class TicketBackfillService {
         int maxDays = maxDaysBack(principal);
         if (actualAt.isBefore(earliestAllowed(maxDays))) {
             throw new IllegalArgumentException("Chỉ được nhập bù phiếu trong " + maxDays + " ngày gần nhất"
-                    + (isReviewer(principal) ? "." : " — phiếu cũ hơn cần quản lý nhập."));
+                    + (isReviewer(principal) || STAFF_MAX_DAYS_BACK >= REVIEWER_MAX_DAYS_BACK
+                        ? " — lượt cũ hơn hãy nhập vào sổ dịch vụ cũ." : " — phiếu cũ hơn cần quản lý nhập."));
         }
     }
 

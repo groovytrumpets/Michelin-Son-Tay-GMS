@@ -7,6 +7,7 @@ import com.g42.platform.gms.vehicle.dto.PlateOwnerDto;
 import com.g42.platform.gms.vehicle.dto.VehicleCreateRequest;
 import com.g42.platform.gms.vehicle.dto.VehicleUpdateRequest;
 import com.g42.platform.gms.vehicle.dto.VehicleUpdateResponse;
+import com.g42.platform.gms.vehicle.service.SameOwnerPlateException;
 import com.g42.platform.gms.vehicle.service.SharedPlateException;
 import com.g42.platform.gms.vehicle.service.VehicleService;
 import jakarta.validation.Valid;
@@ -102,6 +103,11 @@ public class VehicleAdminController {
             log.info("Update vehicle needs shared-plate confirmation: {}", e.getMessage());
             return ResponseEntity.status(HttpStatus.CONFLICT)
                 .body(ApiResponses.error(SharedPlateException.CODE, e.getMessage(), e.getOwners()));
+        } catch (SameOwnerPlateException e) {
+            // Chính khách này đã có xe mang biển mới: hỏi "gộp 2 xe?", gửi lại kèm mergeIntoVehicleId
+            log.info("Update vehicle needs same-owner merge confirmation: {}", e.getMessage());
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(ApiResponses.error(SameOwnerPlateException.CODE, e.getMessage(), e.getData()));
         } catch (RuntimeException e) {
             log.error("Update vehicle failed: {}", e.getMessage());
             return ResponseEntity.status(HttpStatus.BAD_REQUEST)

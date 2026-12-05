@@ -56,9 +56,14 @@ public class CustomerCareController {
             @RequestParam(required = false) String sort,
             @RequestParam(defaultValue = "false") boolean includeNoHistory,
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "20") int size) {
+            @RequestParam(defaultValue = "20") int size,
+            // Lọc khách đã được gọi trong khoảng ngày (VD 2026-11-01 → 2026-11-30)
+            @RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(
+                    iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate calledFrom,
+            @RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(
+                    iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate calledTo) {
         ListQuery query = new ListQuery(tab, search, minDays, maxDays, minSpend, source, flag, sort,
-                includeNoHistory, page, size);
+                includeNoHistory, page, size, calledFrom, calledTo);
         return ResponseEntity.ok(ApiResponses.success(service.list(query)));
     }
 

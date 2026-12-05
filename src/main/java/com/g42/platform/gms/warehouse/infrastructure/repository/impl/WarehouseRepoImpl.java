@@ -88,7 +88,7 @@ public class WarehouseRepoImpl implements WarehouseRepo {
 
     @Override
     public Page<CatalogItem> getListOfCatalogItems
-            (int page, int size, CatalogItemType itemType, Boolean isActive, String search, Integer brandId, Integer productLineId, Integer categoryId, BigDecimal minPrice, BigDecimal maxPrice, String sortBy, String vehicleBrand, String vehicleModel, Collection<Integer> warehouseIds, Collection<Integer> categoryIds)
+            (int page, int size, CatalogItemType itemType, Boolean isActive, String search, Integer brandId, Integer productLineId, Integer categoryId, BigDecimal minPrice, BigDecimal maxPrice, String sortBy, String vehicleBrand, String vehicleModel, Collection<Integer> warehouseIds, Collection<Integer> categoryIds, Collection<CatalogItemType> itemTypes)
     {
         Sort sort = Sort.by(Sort.Direction.ASC, "itemName");
 
@@ -102,6 +102,10 @@ public class WarehouseRepoImpl implements WarehouseRepo {
         Pageable  pageable = PageRequest.of(page, size, sort);
         Specification<CatalogItemJpa> specification = Specification.unrestricted();
         specification =specification.and(CatalogItemSpecification.filterCatalog(itemType,isActive,brandId,productLineId,categoryId,minPrice,maxPrice,vehicleBrand,vehicleModel));
+        // Nhiều loại cùng lúc (OR) — VD phiếu nhập kho tìm cả phụ tùng, thiết bị, máy móc
+        if (itemTypes != null && !itemTypes.isEmpty()) {
+            specification = specification.and((root, q, cb) -> root.get("itemType").in(itemTypes));
+        }
 
         // Tìm theo TỪNG TỪ thay vì cả chuỗi liền: mỗi từ phải xuất hiện ở một trong các trường.
         // Trước đây "%bugi hyundai/kia accent 1885510060%" không khớp "BUGI  HYUNDAI/KIA ACCENT 1885510060"

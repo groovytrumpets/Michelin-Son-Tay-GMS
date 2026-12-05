@@ -106,7 +106,9 @@ public interface StockEntryItemJpaRepo extends JpaRepository<StockEntryItemJpa, 
            "WHERE se.warehouseId = :warehouseId " +
            "  AND sei.remainingQuantity > 0 " +
            "  AND se.status = com.g42.platform.gms.warehouse.domain.enums.StockEntryStatus.CONFIRMED " +
-           "  AND ci.itemType = com.g42.platform.gms.warehouse.domain.enums.CatalogItemType.PART " +
+           "  AND ci.itemType IN (com.g42.platform.gms.warehouse.domain.enums.CatalogItemType.PART, " +
+           "                     com.g42.platform.gms.warehouse.domain.enums.CatalogItemType.EQUIPMENT, " +
+           "                     com.g42.platform.gms.warehouse.domain.enums.CatalogItemType.MACHINERY) " +
            "ORDER BY sei.itemId ASC, sei.entryItemId ASC")
     List<StockEntryItemJpa> findActiveLotsByWarehouse(@Param("warehouseId") Integer warehouseId);
 

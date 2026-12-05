@@ -1,5 +1,6 @@
 package com.g42.platform.gms.service_ticket_management.infrastructure.specification;
 
+import com.g42.platform.gms.common.util.DayBounds;
 import com.g42.platform.gms.auth.entity.CustomerProfile;
 import com.g42.platform.gms.service_ticket_management.domain.enums.TicketStatus;
 import com.g42.platform.gms.service_ticket_management.domain.enums.TicketType;
@@ -12,7 +13,6 @@ import org.springframework.data.jpa.domain.Specification;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -36,7 +36,7 @@ public class ServiceTicketSpecification {
             // Filter theo received_at date
             if (date != null) {
                 LocalDateTime startOfDay = date.atStartOfDay();
-                LocalDateTime endOfDay = date.atTime(LocalTime.MAX);
+                LocalDateTime endOfDay = date.atTime(DayBounds.END_OF_DAY);
 
                 predicates.add(
                     cb.between(root.get("receivedAt"), startOfDay, endOfDay)

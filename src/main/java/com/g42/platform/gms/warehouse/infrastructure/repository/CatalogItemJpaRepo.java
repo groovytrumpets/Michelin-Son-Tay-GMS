@@ -45,6 +45,10 @@ public interface CatalogItemJpaRepo extends JpaRepository<CatalogItemJpa,Integer
 
     List<CatalogItemJpa> findByItemTypeAndItemIdIn(CatalogItemType itemType, List<Integer> ids);
 
+    List<CatalogItemJpa> findByItemTypeIn(java.util.Collection<CatalogItemType> itemTypes);
+
+    List<CatalogItemJpa> findByItemTypeInAndItemIdIn(java.util.Collection<CatalogItemType> itemTypes, java.util.Collection<Integer> ids);
+
     boolean existsByBrandId(Integer brandId);
 
     boolean existsByProductLineId(Integer productLineId);

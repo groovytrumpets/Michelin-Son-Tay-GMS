@@ -36,5 +36,11 @@ public class UpdateServiceTicketRequest {
     private Integer odometerKm;
     private java.time.LocalDateTime estimatedDeliveryAt;
     private java.time.LocalDateTime deliveredAt;
+
+    /**
+     * Xác nhận gộp xe: biển số mới trùng một xe KHÁC của chính khách này (lỗi 409
+     * VEHICLE_PLATE_SAME_OWNER) thì gửi lại kèm id xe đó — xe của phiếu được gộp vào xe đó.
+     */
+    private Integer mergeVehicleIntoId;
 }
 

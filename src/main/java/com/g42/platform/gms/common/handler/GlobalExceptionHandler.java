@@ -130,6 +130,21 @@ public class GlobalExceptionHandler {
     }
 
     /**
+     * Đổi biển số thành biển mà chính khách đó đã có ở xe khác: chưa phải lỗi — FE hỏi "gộp 2
+     * xe thành 1?" rồi gửi lại kèm id xe đích. 409 + data mô tả hai xe.
+     */
+    @ExceptionHandler(com.g42.platform.gms.vehicle.service.SameOwnerPlateException.class)
+    public ResponseEntity<ApiResponse<?>> handleSameOwnerPlate(
+            com.g42.platform.gms.vehicle.service.SameOwnerPlateException ex,
+            jakarta.servlet.http.HttpServletRequest request) {
+        log.info("409 ở {} {}: {}", request.getMethod(), request.getRequestURI(), ex.getMessage());
+        return ResponseEntity
+                .status(HttpStatus.CONFLICT)
+                .body(ApiResponses.error(com.g42.platform.gms.vehicle.service.SameOwnerPlateException.CODE,
+                        ex.getMessage(), ex.getData()));
+    }
+
+    /**
      * Body JSON hỏng hoặc sai kiểu (số quá lớn cho Integer, ngày giờ sai định dạng...) là lỗi
      * phía client — trả 400 thay vì để rơi xuống 500 "Lỗi hệ thống".
      */

@@ -55,9 +55,13 @@ public class CustomerCareService {
     private final CustomerCareProfileRepository profileRepo;
 
     /** Bộ lọc danh sách. Mọi trường có thể trống. */
+    /**
+     * @param calledFrom/calledTo lọc khách ĐÃ ĐƯỢC GỌI trong khoảng ngày này (gồm cả hai đầu);
+     *                            null cả hai là không lọc. Thiếu một đầu thì coi như khoảng mở.
+     */
     public record ListQuery(String tab, String search, Integer minDays, Integer maxDays, BigDecimal minSpend,
                             String source, String flag, String sort, boolean includeNoHistory,
-                            int page, int size) {
+                            int page, int size, LocalDate calledFrom, LocalDate calledTo) {
     }
 
     // ================================================================ đọc
@@ -90,9 +94,41 @@ public class CustomerCareService {
                 .and(sourceFilter(q.source()))
                 .and(flagFilter(q.flag()));
 
+        // "Đã gọi trong khoảng" (VD cả tháng 11): chỉ giữ khách có cuộc gọi trong khoảng đó
+        Map<Integer, CareDataReader.RangeCallAgg> rangeCalls = null;
+        LocalDate calledFrom = q.calledFrom();
+        LocalDate calledTo = q.calledTo();
+        if (calledFrom != null || calledTo != null) {
+            if (calledFrom != null && calledTo != null && calledFrom.isAfter(calledTo)) {
+                LocalDate tmp = calledFrom;
+                calledFrom = calledTo;
+                calledTo = tmp;
+            }
+            LocalDateTime start = (calledFrom != null ? calledFrom : LocalDate.of(2000, 1, 1)).atStartOfDay();
+            LocalDateTime end = (calledTo != null ? calledTo : today).plusDays(1).atStartOfDay();
+            Map<Integer, CareDataReader.RangeCallAgg> inRange = reader.callsBetween(start, end);
+            rangeCalls = inRange;
+            base = base.and(row -> row.getCustomerId() != null && inRange.containsKey(row.getCustomerId()));
+        }
+
         List<CareCustomerRow> filtered = rows.stream().filter(base).toList();
 
         CareListResponse response = new CareListResponse();
+        if (rangeCalls != null) {
+            CalledRangeStats stats = new CalledRangeStats();
+            stats.setFrom(calledFrom);
+            stats.setTo(calledTo != null ? calledTo : today);
+            for (CareCustomerRow row : filtered) {
+                CareDataReader.RangeCallAgg agg = rangeCalls.get(row.getCustomerId());
+                row.setCallsInRange(agg.calls());
+                stats.setCustomers(stats.getCustomers() + 1);
+                stats.setCalls(stats.getCalls() + agg.calls());
+                stats.setReached(stats.getReached() + agg.reached());
+                stats.setBooked(stats.getBooked() + agg.booked());
+                if (agg.reached() > 0) stats.setReachedCustomers(stats.getReachedCustomers() + 1);
+            }
+            response.setCalledRange(stats);
+        }
         response.setCounts(countTabs(filtered));
 
         String tab = q.tab() == null || q.tab().isBlank() ? TAB_DUE : q.tab().trim().toUpperCase();

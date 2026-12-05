@@ -1,5 +1,6 @@
 package com.g42.platform.gms.report.application.service;
 
+import com.g42.platform.gms.common.util.DayBounds;
 import com.g42.platform.gms.auth.api.internal.CustomerInternalApi;
 import com.g42.platform.gms.auth.entity.CustomerProfile;
 import com.g42.platform.gms.billing.domain.enums.PaymentStatus;
@@ -33,7 +34,6 @@ import java.math.RoundingMode;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -72,6 +72,7 @@ public class CustomerReportService {
     private final CustomerInternalApi customerInternalApi;
     private final VehicleInternalApi vehicleInternalApi;
     private final com.g42.platform.gms.branch.service.BranchDirectory branchDirectory;
+    private final com.g42.platform.gms.billing.infrastructure.repository.PaymentProofJpaRepo paymentProofJpaRepo;
 
     @Transactional(readOnly = true)
     public CustomerReportResponse buildReport(LocalDate fromDate, LocalDate toDate, boolean includeLegacy) {
@@ -95,7 +96,7 @@ public class CustomerReportService {
         }
 
         LocalDateTime start = from.atStartOfDay();
-        LocalDateTime end = to.atTime(LocalTime.MAX);
+        LocalDateTime end = to.atTime(DayBounds.END_OF_DAY);
 
         List<ServiceTicket> tickets = serviceTicketRepo.findBetween(start, end).stream()
                 .filter(t -> t != null && !Boolean.TRUE.equals(t.getIsDeleted()))
@@ -131,6 +132,7 @@ public class CustomerReportService {
                     .collect(Collectors.toMap(Vehicle::getVehicleId, v -> v, (a, b) -> a));
 
         Map<Integer, ServiceBillJpa> billByTicketId = latestBillPerTicket(ticketIds);
+        Map<Integer, List<CustomerReportResponse.ProofRow>> proofsByTicketId = proofsPerTicket(ticketIds);
 
         List<KeyedRow> keyedRows = new ArrayList<>(tickets.size() + legacyVisits.size());
 
@@ -169,6 +171,7 @@ public class CustomerReportService {
                     .discountAmount(countBill ? nvl(bill.getDiscountAmount()) : BigDecimal.ZERO)
                     .source(SOURCE_SYSTEM)
                     .amountMismatch(false)
+                    .proofs(proofsByTicketId.getOrDefault(ticket.getServiceTicketId(), List.of()))
                     .build();
             // Mỗi phiếu khách lẻ là một lượt khách khác nhau, dù chung một hồ sơ — gom
             // theo hồ sơ sẽ biến cả tháng bán lẻ thành đúng một khách.
@@ -200,6 +203,8 @@ public class CustomerReportService {
                     .legacyVisitId(visit.getLegacyVisitId())
                     .servicesText(nz(visit.getServicesText()))
                     .amountMismatch(Boolean.TRUE.equals(visit.getAmountMismatch()))
+                    .legacyBatchId(visit.getImportBatchId())
+                    .proofs(List.of())
                     .build();
             keyedRows.add(new KeyedRow(row, customerKey(customer, visit.getCustomerId()), visit.getCustomerId(), true));
         }
@@ -288,6 +293,18 @@ public class CustomerReportService {
             }
             result.merge(bill.getServiceTicketId(), bill,
                     (existing, candidate) -> isNewerBill(candidate, existing) ? candidate : existing);
+        }
+        return result;
+    }
+
+    /** Ảnh/video chứng từ theo phiếu, truy vấn theo lô 1000 id để câu IN không phình quá lớn. */
+    private Map<Integer, List<CustomerReportResponse.ProofRow>> proofsPerTicket(List<Integer> ticketIds) {
+        Map<Integer, List<CustomerReportResponse.ProofRow>> result = new HashMap<>();
+        for (int i = 0; i < ticketIds.size(); i += 1000) {
+            List<Integer> chunk = ticketIds.subList(i, Math.min(ticketIds.size(), i + 1000));
+            paymentProofJpaRepo.findByServiceTicketIdInOrderByServiceTicketIdAscCreatedAtAscPaymentProofIdAsc(chunk)
+                    .forEach(p -> result.computeIfAbsent(p.getServiceTicketId(), k -> new ArrayList<>())
+                            .add(new CustomerReportResponse.ProofRow(p.getUrl(), p.getMediaType(), p.getFileName())));
         }
         return result;
     }

@@ -44,6 +44,14 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class PartCatalogRepoImpl implements PartCatalogRepo {
 
+    /**
+     * Hàng có tồn kho thật: phụ tùng, thiết bị, máy móc. Trước 2026-12 repo này chỉ lấy PART nên
+     * hàng loại "Thiết bị" không tìm được ở phiếu nhập, không hiện tên ở phiếu nhập/xuất và
+     * không lên danh sách tồn kho dù vẫn được bán qua báo giá.
+     */
+    public static final java.util.Set<CatalogItemType> STOCKED_TYPES =
+            java.util.EnumSet.of(CatalogItemType.PART, CatalogItemType.EQUIPMENT, CatalogItemType.MACHINERY);
+
     private final CatalogItemJpaRepo jpaRepo;
 
     /**
@@ -53,7 +61,7 @@ public class PartCatalogRepoImpl implements PartCatalogRepo {
      */
     @Override
     public List<CatalogItem> findAllParts() {
-        return jpaRepo.findByItemType(CatalogItemType.PART).stream()
+        return jpaRepo.findByItemTypeIn(STOCKED_TYPES).stream()
                 .map(this::toDomain)
                 .toList();
     }
@@ -68,7 +76,7 @@ public class PartCatalogRepoImpl implements PartCatalogRepo {
     @Override
     public List<CatalogItem> searchParts(String keyword) {
         String normalized = keyword == null ? "" : keyword.trim().toLowerCase();
-        return jpaRepo.findByItemType(CatalogItemType.PART).stream()
+        return jpaRepo.findByItemTypeIn(STOCKED_TYPES).stream()
                 .filter(c -> normalized.isEmpty()
                         || containsIgnoreCase(c.getItemName(), normalized)
                         || containsIgnoreCase(c.getSku(), normalized)
@@ -88,7 +96,7 @@ public class PartCatalogRepoImpl implements PartCatalogRepo {
         if (ids == null || ids.isEmpty()) {
             return List.of();
         }
-        return jpaRepo.findByItemTypeAndItemIdIn(CatalogItemType.PART, ids).stream()
+        return jpaRepo.findByItemTypeInAndItemIdIn(STOCKED_TYPES, ids).stream()
                 .map(this::toDomain)
                 .toList();
     }
@@ -148,8 +156,9 @@ public class PartCatalogRepoImpl implements PartCatalogRepo {
         if (ids == null || ids.isEmpty()) {
             return Map.of();
         }
-        return jpaRepo.findByItemTypeAndItemIdIn(CatalogItemType.PART, ids).stream()
-                .collect(Collectors.toMap(CatalogItemJpa::getItemId, CatalogItemJpa::getItemName));
+        // Tên thì không lọc theo loại: phiếu nhập/xuất/hoàn có thể chứa thiết bị, máy móc
+        return jpaRepo.findAllById(ids).stream()
+                .collect(Collectors.toMap(CatalogItemJpa::getItemId, CatalogItemJpa::getItemName, (a, b) -> a));
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────────

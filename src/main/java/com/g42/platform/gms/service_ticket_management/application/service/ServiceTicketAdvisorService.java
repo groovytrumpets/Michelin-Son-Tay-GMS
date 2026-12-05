@@ -16,6 +16,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import com.g42.platform.gms.auth.repository.CustomerProfileRepository;
 import com.g42.platform.gms.vehicle.repository.VehicleRepository;
+import com.g42.platform.gms.vehicle.service.VehicleService;
 import com.g42.platform.gms.service_ticket_management.domain.repository.OdometerReadingRepo;
 import com.g42.platform.gms.customer.application.service.CustomerPhoneService;
 import com.g42.platform.gms.customerimport.application.service.ImportNormalizer;
@@ -43,6 +44,7 @@ public class ServiceTicketAdvisorService {
     private final VehicleRepository vehicleRepository;
     private final OdometerReadingRepo odometerReadingRepo;
     private final CustomerPhoneService customerPhoneService;
+    private final VehicleService vehicleService;
 
 
     /** Advisor duyệt báo giá, bắt đầu sửa — ESTIMATED/PENDING → REPAIRING.
@@ -257,26 +259,46 @@ public class ServiceTicketAdvisorService {
             // Update vehicle model and license plate
             com.g42.platform.gms.vehicle.entity.Vehicle vehicle = vehicleRepository.findById(ticket.getVehicleId())
                     .orElseThrow(() -> new CheckInException("Không tìm thấy xe"));
-            if (request.getVehicleModel() != null) {
-                vehicle.setModel(blankToNull(request.getVehicleModel()));
-            }
-            if (request.getLicensePlate() != null) {
+            if (request.getLicensePlate() != null && requestedPlate == null) {
                 // Cột license_plate là NOT NULL nên xe đã gắn vào phiếu không xoá trắng biển được.
-                if (requestedPlate == null) {
-                    throw CheckInException.field("licensePlate", "Xe đã gắn với phiếu nên không thể để trống biển số.");
-                }
-                String newPlate = requestedPlate;
-                // Xe dùng chung (vợ chồng, công ty) được phép trùng biển giữa các hồ sơ khác nhau
-                // — xem changeset 039. Chỉ chặn khi chính chủ xe này đã có một xe khác cùng biển.
-                Integer ownerId = vehicle.getCustomer() == null ? null : vehicle.getCustomer().getCustomerId();
-                java.util.Optional<com.g42.platform.gms.vehicle.entity.Vehicle> sameOwnerVehicle =
-                        vehicleRepository.findByPlateForCustomer(newPlate, ownerId);
-                if (sameOwnerVehicle.isPresent() && !sameOwnerVehicle.get().getVehicleId().equals(vehicle.getVehicleId())) {
-                    throw CheckInException.field("licensePlate", "Khách hàng này đã có một xe khác biển số " + newPlate + ".");
-                }
-                vehicle.setLicensePlate(newPlate);
+                throw CheckInException.field("licensePlate", "Xe đã gắn với phiếu nên không thể để trống biển số.");
             }
-            vehicleRepository.save(vehicle);
+            // Xe dùng chung (vợ chồng, công ty) được phép trùng biển giữa các hồ sơ khác nhau — xem
+            // changeset 039. Còn chính chủ xe này đã có một xe KHÁC cùng biển thì đó là cùng một chiếc
+            // xe bị tách làm hai dòng (gõ sai biển ở một phiếu): hỏi lại rồi gộp vào xe kia.
+            Integer ownerId = vehicle.getCustomer() == null ? null : vehicle.getCustomer().getCustomerId();
+            // Chỉ khi biển số THẬT SỰ đổi: dữ liệu cũ đã lỡ có hai dòng trùng biển thì lưu giờ hẹn,
+            // ghi chú... không được bật hộp hỏi gộp xe.
+            boolean plateChanged = requestedPlate != null && !java.util.Objects.equals(
+                    com.g42.platform.gms.vehicle.support.PlateKeys.normalize(requestedPlate),
+                    com.g42.platform.gms.vehicle.support.PlateKeys.normalize(vehicle.getLicensePlate()));
+            java.util.Optional<com.g42.platform.gms.vehicle.entity.Vehicle> sameOwnerVehicle = !plateChanged
+                    ? java.util.Optional.empty()
+                    : vehicleService.findOtherOwnVehicleWithPlate(requestedPlate, ownerId, vehicle.getVehicleId());
+            if (sameOwnerVehicle.isPresent()) {
+                com.g42.platform.gms.vehicle.entity.Vehicle target = sameOwnerVehicle.get();
+                if (!target.getVehicleId().equals(request.getMergeVehicleIntoId())) {
+                    throw vehicleService.sameOwnerConflict(vehicle, target);
+                }
+                if (request.getVehicleModel() != null) {
+                    // Xe giữ lại thiếu dòng xe thì lấy từ xe bị gộp (VehicleRowMerger.fillBlankDetails)
+                    vehicle.setModel(blankToNull(request.getVehicleModel()));
+                }
+                vehicleService.mergeIntoOwnVehicle(vehicle.getVehicleId(), target.getVehicleId(),
+                        "Sửa biển số ở đầu phiếu " + ticket.getTicketCode() + ": " + vehicle.getLicensePlate()
+                                + " → " + requestedPlate);
+                // JDBC đã trỏ service_ticket.vehicle_id sang xe giữ lại; bản trong bộ nhớ phải theo,
+                // không thì lần lưu phiếu cuối hàm ghi đè lại id xe vừa bị xoá.
+                ticket.setVehicleId(target.getVehicleId());
+            } else {
+                if (request.getVehicleModel() != null) {
+                    vehicle.setModel(blankToNull(request.getVehicleModel()));
+                }
+                if (requestedPlate != null) {
+                    vehicle.setLicensePlate(requestedPlate);
+                }
+                vehicleRepository.save(vehicle);
+            }
         }
 
         // Update odometer reading

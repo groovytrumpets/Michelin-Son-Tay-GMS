@@ -10,7 +10,7 @@ import com.g42.platform.gms.warehouse.app.service.dto.StockShortageInfo;
 import com.g42.platform.gms.warehouse.domain.entity.CatalogItem;
 import com.g42.platform.gms.warehouse.domain.entity.Inventory;
 import com.g42.platform.gms.warehouse.domain.entity.WarehousePricing;
-import com.g42.platform.gms.warehouse.domain.enums.CatalogItemType;
+import com.g42.platform.gms.warehouse.infrastructure.repository.impl.PartCatalogRepoImpl;
 import com.g42.platform.gms.warehouse.domain.repository.InventoryRepo;
 import com.g42.platform.gms.warehouse.domain.repository.PartCatalogRepo;
 import com.g42.platform.gms.warehouse.domain.repository.StockEntryRepo;
@@ -120,9 +120,9 @@ public class InventoryService {
         List<Inventory> invList = inventoryRepo.findByWarehouse(warehouseId);
 
         List<Integer> itemIds = invList.stream().map(Inventory::getItemId).collect(Collectors.toList());
-        // Chỉ lấy catalog item có type = PART
+        // Chỉ hàng có tồn kho thật (phụ tùng, thiết bị, máy móc)
         Map<Integer, CatalogItem> catalogMap = partCatalogRepo.findAllPartsByIds(itemIds).stream()
-                .filter(c -> c.getItemType() == CatalogItemType.PART)
+                .filter(c -> PartCatalogRepoImpl.STOCKED_TYPES.contains(c.getItemType()))
             .collect(Collectors.toMap(CatalogItem::getItemId, c -> c));
 
         return invList.stream()
@@ -166,7 +166,7 @@ public class InventoryService {
         }
 
         Map<Integer, CatalogItem> catalogMap = partCatalogRepo.findAllPartsByIds(new ArrayList<>(rowsByItem.keySet())).stream()
-                .filter(c -> c.getItemType() == CatalogItemType.PART)
+                .filter(c -> PartCatalogRepoImpl.STOCKED_TYPES.contains(c.getItemType()))
                 .collect(Collectors.toMap(CatalogItem::getItemId, c -> c));
 
         List<InventoryResponse> result = new ArrayList<>();

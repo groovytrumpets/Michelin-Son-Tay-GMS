@@ -57,6 +57,10 @@ public class CareDataReader {
     public record TodayRow(int calls, int reached, int booked) {
     }
 
+    /** Cuộc gọi của một khách trong một khoảng thời gian. */
+    public record RangeCallAgg(int calls, int reached, int booked) {
+    }
+
     // ---------------------------------------------------------------- khách
 
     /** Khách còn hiệu lực: bỏ hồ sơ khách lẻ dùng chung và tài khoản đã xoá. */
@@ -296,6 +300,21 @@ public class CareDataReader {
                         + " FROM customer_care_call WHERE called_at >= ? AND called_at < ?",
                 (rs, i) -> new TodayRow(rs.getInt(1), rs.getInt(2), rs.getInt(3)),
                 Timestamp.valueOf(start), Timestamp.valueOf(end));
+    }
+
+    /** Gom cuộc gọi theo khách trong [start, endExclusive) — lọc "Đã gọi trong khoảng". */
+    public Map<Integer, RangeCallAgg> callsBetween(LocalDateTime start, LocalDateTime endExclusive) {
+        Map<Integer, RangeCallAgg> result = new HashMap<>();
+        jdbc.query("SELECT customer_id, COUNT(*),"
+                        + " COALESCE(SUM(CASE WHEN reached = 1 THEN 1 ELSE 0 END), 0),"
+                        + " COALESCE(SUM(CASE WHEN outcome = 'BOOKED' THEN 1 ELSE 0 END), 0)"
+                        + " FROM customer_care_call WHERE called_at >= ? AND called_at < ?"
+                        + " GROUP BY customer_id",
+                rs -> {
+                    result.put(rs.getInt(1), new RangeCallAgg(rs.getInt(2), rs.getInt(3), rs.getInt(4)));
+                },
+                Timestamp.valueOf(start), Timestamp.valueOf(endExclusive));
+        return result;
     }
 
     public boolean customerExists(int customerId) {

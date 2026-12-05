@@ -1,5 +1,6 @@
 package com.g42.platform.gms.report.application.service;
 
+import com.g42.platform.gms.common.util.DayBounds;
 import com.g42.platform.gms.auth.api.internal.CustomerInternalApi;
 import com.g42.platform.gms.auth.entity.CustomerProfile;
 import com.g42.platform.gms.billing.domain.enums.PaymentStatus;
@@ -28,7 +29,6 @@ import java.math.RoundingMode;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -238,7 +238,7 @@ public class RevenueReportService {
     @Transactional(readOnly = true)
     public List<PeriodBill> collectBills(LocalDate from, LocalDate to, Integer branchId) {
         LocalDateTime start = from.atStartOfDay();
-        LocalDateTime end = to.atTime(LocalTime.MAX);
+        LocalDateTime end = to.atTime(DayBounds.END_OF_DAY);
         ZoneId zone = ZoneId.systemDefault();
 
         Map<Integer, ServiceBillJpa> billsById = new LinkedHashMap<>();
@@ -312,7 +312,7 @@ public class RevenueReportService {
             return List.of();
         }
         return legacyVisitRepository.findByVisitedAtBetweenOrderByVisitedAtAsc(
-                        from.atStartOfDay(), to.atTime(LocalTime.MAX)).stream()
+                        from.atStartOfDay(), to.atTime(DayBounds.END_OF_DAY)).stream()
                 .filter(v -> nvl(v.getTotalAmount()).signum() > 0)
                 .toList();
     }

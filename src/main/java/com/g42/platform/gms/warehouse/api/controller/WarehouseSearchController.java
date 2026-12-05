@@ -43,10 +43,12 @@ public class WarehouseSearchController {
                                                                             @RequestParam(required = false) String vehicleBrand,
                                                                             @RequestParam(required = false) String vehicleModel,
                                                                             // Lọc nhiều danh mục cùng lúc (OR), VD categoryIds=3,7
-                                                                            @RequestParam(required = false) List<Integer> categoryIds
+                                                                            @RequestParam(required = false) List<Integer> categoryIds,
+                                                                            // Lọc nhiều loại cùng lúc (OR), VD itemTypes=PART,EQUIPMENT,MACHINERY
+                                                                            @RequestParam(required = false) List<CatalogItemType> itemTypes
                                                                             ){
         Page<CatalogSummaryDto> apiResponse = warehouseService.getListItems
-                (page,size,itemType,isActive,search,brand,productLine,categoryCode,minPrice,maxPrice,sortBy,vehicleBrand,vehicleModel,categoryIds);
+                (page,size,itemType,isActive,search,brand,productLine,categoryCode,minPrice,maxPrice,sortBy,vehicleBrand,vehicleModel,categoryIds,itemTypes);
         return ResponseEntity.ok(ApiResponses.success(apiResponse));
     }
     @GetMapping("/catalog-items-detail")
@@ -65,10 +67,11 @@ public class WarehouseSearchController {
                                                                                     @RequestParam(required = false) String vehicleModel,
                                                                                     // Kho đang lọc + kho con cháu (FE tự gom cây kho), VD warehouseIds=10,16
                                                                                     @RequestParam(required = false) List<Integer> warehouseIds,
-                                                                                    @RequestParam(required = false) List<Integer> categoryIds
+                                                                                    @RequestParam(required = false) List<Integer> categoryIds,
+                                                                                    @RequestParam(required = false) List<CatalogItemType> itemTypes
     ){
         Page<CatalogWarehouseDto> apiResponse = warehouseService.getListItemsDetail
-                (page,size,itemType,isActive,search,brand,productLine,categoryCode,minPrice,maxPrice,sortBy,vehicleBrand,vehicleModel,warehouseIds,categoryIds);
+                (page,size,itemType,isActive,search,brand,productLine,categoryCode,minPrice,maxPrice,sortBy,vehicleBrand,vehicleModel,warehouseIds,categoryIds,itemTypes);
         return ResponseEntity.ok(ApiResponses.success(apiResponse));
     }
     @GetMapping("/catalog-items/detail/{catalogItemId}")

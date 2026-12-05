@@ -1,5 +1,6 @@
 package com.g42.platform.gms.service_ticket_management.application.service;
 
+import com.g42.platform.gms.common.util.DayBounds;
 import com.g42.platform.gms.auth.entity.CustomerProfile;
 import com.g42.platform.gms.auth.repository.CustomerProfileRepository;
 import com.g42.platform.gms.booking.customer.application.service.BookingService;
@@ -279,7 +280,7 @@ public class CheckInService {
         //11. set queue
         LocalDateTime now = LocalDateTime.now();
         LocalDateTime startOfToday = now.toLocalDate().atStartOfDay();
-        LocalDateTime endOfToday = now.toLocalDate().atTime(LocalTime.MAX);
+        LocalDateTime endOfToday = now.toLocalDate().atTime(DayBounds.END_OF_DAY);
 
         Integer currentMaxQueue = serviceTicketRepo.findMaxQueueNumberForToday(startOfToday, endOfToday);
         int nextQueueNumber = (currentMaxQueue == null) ? 1 : (currentMaxQueue + 1);

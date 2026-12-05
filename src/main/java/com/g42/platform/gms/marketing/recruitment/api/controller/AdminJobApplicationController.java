@@ -1,5 +1,6 @@
 package com.g42.platform.gms.marketing.recruitment.api.controller;
 
+import com.g42.platform.gms.common.util.DayBounds;
 import com.g42.platform.gms.authz.PermissionCodes;
 import com.g42.platform.gms.auth.entity.StaffPrincipal;
 import com.g42.platform.gms.common.dto.ApiResponse;
@@ -21,7 +22,6 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDate;
-import java.time.LocalTime;
 
 /** Xử lý hồ sơ ứng viên đã nộp. */
 @Slf4j
@@ -55,7 +55,7 @@ public class AdminJobApplicationController {
                 status,
                 jobId,
                 from == null ? null : from.atStartOfDay(),
-                to == null ? null : to.atTime(LocalTime.MAX),
+                to == null ? null : to.atTime(DayBounds.END_OF_DAY),
                 q,
                 pageable)));
     }

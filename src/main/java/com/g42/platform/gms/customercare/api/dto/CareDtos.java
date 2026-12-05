@@ -63,6 +63,8 @@ public final class CareDtos {
         /** Số cuộc gọi, tính cả kết quả gọi ghi ở sổ cũ. */
         private int callCount;
         private CallEntry lastCall;
+        /** Chỉ khi lọc "Đã gọi trong khoảng": số cuộc gọi (trong phần mềm) của khách trong khoảng đó. */
+        private Integer callsInRange;
 
         private boolean doNotContact;
 
@@ -122,6 +124,25 @@ public final class CareDtos {
         /** Tổng chi tiêu của mọi khách khớp bộ lọc (không chỉ trang đang xem). */
         private BigDecimal filteredSpend = BigDecimal.ZERO;
         private TodayStats today = new TodayStats();
+        /** Chỉ khi lọc "Đã gọi trong khoảng": tổng hợp khoảng đó (theo các bộ lọc khác, mọi tab). */
+        private CalledRangeStats calledRange;
+    }
+
+    /**
+     * "Tháng 11 đã gọi được bao nhiêu khách": đếm theo nhật ký gọi trong phần mềm. Kết quả gọi
+     * chép ở sổ cũ không có ngày gọi nên không tính vào đây.
+     */
+    @Data
+    public static class CalledRangeStats {
+        private LocalDate from;
+        private LocalDate to;
+        /** Số khách (khác nhau) được gọi ít nhất một lần trong khoảng. */
+        private int customers;
+        private int calls;
+        private int reached;
+        private int booked;
+        /** Số khách có ít nhất một cuộc gọi liên lạc được trong khoảng. */
+        private int reachedCustomers;
     }
 
     @Data

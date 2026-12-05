@@ -28,4 +28,10 @@ public class VehicleUpdateRequest {
 
     /** Xác nhận biển số này dùng chung với hồ sơ khách khác — xem VehicleCreateRequest. */
     private Boolean allowSharedPlate;
+
+    /**
+     * Xác nhận gộp: biển số mới trùng một xe KHÁC của chính khách này (lỗi 409
+     * VEHICLE_PLATE_SAME_OWNER) thì gửi lại kèm id xe đó để gộp xe đang sửa vào xe đó.
+     */
+    private Integer mergeIntoVehicleId;
 }

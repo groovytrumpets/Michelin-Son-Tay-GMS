@@ -13,4 +13,9 @@ public class VehicleUpdateResponse {
     private String brand;
     private String model;
     private Integer manufactureYear;
+    /**
+     * Khác null khi lần sửa này đã GỘP xe đang sửa (id này) vào xe trả về — xe đang sửa không
+     * còn nữa, màn hình phải bỏ nó khỏi danh sách.
+     */
+    private Integer mergedFromVehicleId;
 }

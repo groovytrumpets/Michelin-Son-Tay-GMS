@@ -1,5 +1,6 @@
 package com.g42.platform.gms.report.application.service;
 
+import com.g42.platform.gms.common.util.DayBounds;
 import com.g42.platform.gms.billing.domain.enums.PaymentStatus;
 import com.g42.platform.gms.billing.infrastructure.entity.ServiceBillJpa;
 import com.g42.platform.gms.billing.infrastructure.repository.ServiceBillJpaRepo;
@@ -32,7 +33,6 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -162,7 +162,7 @@ public class DataExportService {
         Scope s = new Scope();
         s.loaded = true;
         LocalDateTime start = o.from().atStartOfDay();
-        LocalDateTime end = o.to().atTime(LocalTime.MAX);
+        LocalDateTime end = o.to().atTime(DayBounds.END_OF_DAY);
 
         Map<Integer, ServiceTicketJpa> tickets = new LinkedHashMap<>();
         Map<Integer, ServiceBillJpa> billByTicket = new HashMap<>();
@@ -337,7 +337,7 @@ public class DataExportService {
             return List.of();
         }
         return legacyVisitRepository.findByVisitedAtBetweenOrderByVisitedAtAsc(
-                o.from().atStartOfDay(), o.to().atTime(LocalTime.MAX));
+                o.from().atStartOfDay(), o.to().atTime(DayBounds.END_OF_DAY));
     }
 
     private void loadPeople(Scope s, List<LegacyVisitJpa> legacy) {
@@ -955,7 +955,7 @@ public class DataExportService {
                 .addValue("fromDate", o.from())
                 .addValue("toDate", o.to())
                 .addValue("start", o.from().atStartOfDay())
-                .addValue("end", o.to().atTime(LocalTime.MAX));
+                .addValue("end", o.to().atTime(DayBounds.END_OF_DAY));
         each("""
                 SELECT sei.item_id, SUM(sei.quantity) AS qty
                 FROM stock_entry_item sei

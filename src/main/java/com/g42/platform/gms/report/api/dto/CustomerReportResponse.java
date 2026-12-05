@@ -111,5 +111,22 @@ public class CustomerReportResponse {
         private String servicesText;
         /** Chỉ dòng LEGACY: tổng tiền trong sổ lệch tổng các dòng dịch vụ — cần rà lại. */
         private boolean amountMismatch;
+        /** Chỉ dòng LEGACY: lô nhập sổ cũ chứa lượt này, để mở lại lô mà sửa khi nhập sai. */
+        private Integer legacyBatchId;
+        /**
+         * Chỉ dòng SYSTEM: ảnh/video chứng từ đã tải lên cho phiếu (chụp phiếu giấy, biên lai...)
+         * — hiện ngay dưới dòng để đối chiếu với thông tin đã nhập.
+         */
+        private List<ProofRow> proofs;
+    }
+
+    @Data
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class ProofRow {
+        private String url;
+        /** IMAGE | VIDEO */
+        private String mediaType;
+        private String fileName;
     }
 }
