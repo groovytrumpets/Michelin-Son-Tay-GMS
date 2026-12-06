@@ -123,6 +123,10 @@ public final class PermissionCodes {
     public static final String STOCK_RETURN_EDIT = "STOCK_RETURN_EDIT";
     public static final String STOCK_RETURN_DELETE = "STOCK_RETURN_DELETE";
 
+    /** Phiếu điều chuyển nội bộ giữa các kho (Liquibase 058). */
+    public static final String STOCK_TRANSFER_VIEW = "STOCK_TRANSFER_VIEW";
+    public static final String STOCK_TRANSFER_CREATE = "STOCK_TRANSFER_CREATE";
+
     public static final String PRICING_VIEW = "PRICING_VIEW";
     public static final String PRICING_EDIT = "PRICING_EDIT";
 

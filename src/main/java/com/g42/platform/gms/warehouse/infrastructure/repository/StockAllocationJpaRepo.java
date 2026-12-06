@@ -22,4 +22,14 @@ public interface StockAllocationJpaRepo extends JpaRepository<StockAllocationJpa
 
     @Query("SELECT SUM(a.quantity) FROM StockAllocationJpa a WHERE a.warehouseId = :warehouseId AND a.itemId = :itemId AND a.status = 'RESERVED'")
     Integer sumReservedQuantity(@Param("warehouseId") Integer warehouseId, @Param("itemId") Integer itemId);
+
+    /**
+     * Phần đang giữ hàng (RESERVED) đã ghim vào từng lô của một mặt hàng trong một kho:
+     * mỗi dòng là {entryItemId, tổng số lượng giữ}. Điều chuyển kho không lấy phần này của lô
+     * đi, để lúc xuất cho phiếu đang giữ, lô đã ghim vẫn còn hàng.
+     */
+    @Query("SELECT a.entryItemId, SUM(a.quantity) FROM StockAllocationJpa a "
+            + "WHERE a.warehouseId = :warehouseId AND a.itemId = :itemId AND a.status = 'RESERVED' "
+            + "AND a.entryItemId IS NOT NULL GROUP BY a.entryItemId")
+    List<Object[]> sumReservedByLot(@Param("warehouseId") Integer warehouseId, @Param("itemId") Integer itemId);
 }

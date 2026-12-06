@@ -8,6 +8,7 @@ import com.g42.platform.gms.booking_management.api.internal.BookingManageInterna
 import org.apache.commons.lang3.tuple.Pair;
 import com.g42.platform.gms.common.enums.EstimateEnum;
 import com.g42.platform.gms.estimation.api.dto.*;
+import com.g42.platform.gms.estimation.api.dto.request.AssignItemWarehouseReqDto;
 import com.g42.platform.gms.estimation.api.dto.request.EstimateItemReqDto;
 import com.g42.platform.gms.estimation.api.dto.request.EstimateRequestDto;
 import com.g42.platform.gms.estimation.api.internal.TaxRuleInternalApi;
@@ -855,6 +856,86 @@ public class EstimateService {
         dto.setSubTotal(subTotal);
         dto.setTradeInTotal(tradeInTotal);
         return dto;
+    }
+
+    /**
+     * Chốt kho xuất hàng cho các dòng của một báo giá đã lưu.
+     *
+     * <p>Báo giá lập trên tồn toàn hệ thống nên dòng vật tư có thể chưa có kho. Tới bước xác nhận
+     * (hoặc giữ hàng) người dùng chọn kho cho từng dòng ở một popup; mỗi kho sau đó thành một phiếu
+     * xuất riêng ({@code requestIssueDraft} đã nhóm theo kho). Chỉ đổi kho + lô, KHÔNG đổi đơn giá:
+     * khách đã được báo giá theo giá đó.
+     *
+     * <p>Không cho đổi kho của dòng đang giữ hàng / đã xuất (allocation RESERVED, COMMITTED) vì số
+     * hàng giữ đang nằm ở kho cũ — phải huỷ giữ hàng trước. Kho hàng lỗi không được chọn.
+     */
+    @Transactional
+    public void assignItemWarehouses(Integer estimateId, List<AssignItemWarehouseReqDto> requests) {
+        if (requests == null || requests.isEmpty()) return;
+        Estimate estimate = estimateRepository.findEstimateById(estimateId);
+        if (estimate == null) {
+            throw new EstimateException("Không tìm thấy báo giá #" + estimateId, EstimateErrorCode.BAD_REQUEST);
+        }
+        assertEstimateEditable(estimate);
+
+        Map<Integer, EstimateItem> itemsById = estimateItemRepository.findByEstimateId(estimateId).stream()
+                .filter(i -> i.getId() != null)
+                .collect(Collectors.toMap(EstimateItem::getId, i -> i, (a, b) -> a));
+
+        Map<Integer, StockAllocation> activeAllocationByItemId = new HashMap<>();
+        List<StockAllocation> allocations = stockAllocationRepository.findByEstimateId(estimateId);
+        for (StockAllocation alloc : allocations == null ? List.<StockAllocation>of() : allocations) {
+            if (alloc.getEstimateItemId() == null) continue;
+            if ("RESERVED".equals(alloc.getStatus()) || "COMMITTED".equals(alloc.getStatus())) {
+                activeAllocationByItemId.putIfAbsent(alloc.getEstimateItemId(), alloc);
+            }
+        }
+
+        List<Integer> warehouseIds = requests.stream()
+                .map(AssignItemWarehouseReqDto::getWarehouseId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        Map<Integer, Warehouse> warehouses = warehouseIds.isEmpty() ? Map.of()
+                : warehouseInternalApi.findAllById(warehouseIds).stream()
+                        .collect(Collectors.toMap(Warehouse::getWarehouseId, w -> w, (a, b) -> a));
+
+        List<EstimateItem> toSave = new ArrayList<>();
+        for (AssignItemWarehouseReqDto req : requests) {
+            EstimateItem item = req.getEstimateItemId() == null ? null : itemsById.get(req.getEstimateItemId());
+            if (item == null) {
+                throw new EstimateException("Dòng báo giá #" + req.getEstimateItemId() + " không thuộc báo giá này.",
+                        EstimateErrorCode.BAD_REQUEST);
+            }
+            String label = item.getItemName() != null ? "\"" + item.getItemName() + "\"" : "#" + item.getId();
+            Warehouse warehouse = req.getWarehouseId() == null ? null : warehouses.get(req.getWarehouseId());
+            if (warehouse == null || Boolean.FALSE.equals(warehouse.getIsActive())) {
+                throw new EstimateException("Kho đã chọn cho dòng " + label + " không tồn tại hoặc đã ngừng hoạt động.",
+                        EstimateErrorCode.BAD_REQUEST);
+            }
+            if (warehouse.getWarehouseType() == com.g42.platform.gms.common.enums.WarehouseTypeEnum.DEFECTIVE) {
+                throw new EstimateException("Không xuất hàng cho khách từ kho hàng lỗi (dòng " + label + ").",
+                        EstimateErrorCode.BAD_REQUEST);
+            }
+            StockAllocation active = activeAllocationByItemId.get(item.getId());
+            if (active != null && !Objects.equals(active.getWarehouseId(), warehouse.getWarehouseId())) {
+                throw new EstimateException("Dòng " + label + " đang giữ hàng ở kho khác — huỷ giữ hàng trước khi đổi kho.",
+                        EstimateErrorCode.BAD_REQUEST);
+            }
+
+            item.setWarehouseId(warehouse.getWarehouseId());
+            item.setEntryItemId(resolveLotInWarehouse(req.getEntryItemId(), warehouse.getWarehouseId(), item.getItemId()));
+            toSave.add(item);
+        }
+        estimateItemRepository.saveAll(toSave);
+    }
+
+    /** Lô chỉ giữ lại khi nằm đúng kho đã chọn và còn hàng; còn lại để trống cho xuất kho tự lấy FIFO. */
+    private Integer resolveLotInWarehouse(Integer entryItemId, Integer warehouseId, Integer itemId) {
+        if (entryItemId == null || itemId == null) return null;
+        boolean inWarehouse = stockEntryItemJpaRepo.findFifoLots(warehouseId, itemId).stream()
+                .anyMatch(lot -> Objects.equals(lot.getEntryItemId(), entryItemId));
+        return inWarehouse ? entryItemId : null;
     }
 
     @Transactional

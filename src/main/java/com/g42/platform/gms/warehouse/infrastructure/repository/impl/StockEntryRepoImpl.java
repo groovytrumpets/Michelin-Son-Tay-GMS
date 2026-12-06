@@ -95,6 +95,7 @@ public class StockEntryRepoImpl implements StockEntryRepo {
                 .cancelledBy(jpa.getCancelledBy())
                 .cancelledAt(jpa.getCancelledAt())
                 .cancelReason(jpa.getCancelReason())
+                .sourceTransferId(jpa.getSourceTransferId())
                 .items(jpa.getItems() != null
                         ? jpa.getItems().stream().map(this::toDomainItem).toList()
                         : new ArrayList<>())
@@ -125,6 +126,7 @@ public class StockEntryRepoImpl implements StockEntryRepo {
         jpa.setCancelledBy(domain.getCancelledBy());
         jpa.setCancelledAt(domain.getCancelledAt());
         jpa.setCancelReason(domain.getCancelReason());
+        jpa.setSourceTransferId(domain.getSourceTransferId());
         return jpa;
     }
 

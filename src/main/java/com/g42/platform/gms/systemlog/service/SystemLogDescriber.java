@@ -78,6 +78,7 @@ public final class SystemLogDescriber {
         rule("POST", "/api/warehouse/return-entries/from-issue", "Tạo phiếu hoàn từ phiếu xuất");
         rule("POST", "/api/warehouse/return-entries/\\d+/confirm", "Xác nhận phiếu hoàn hàng");
         rule("POST", "/api/warehouse/return-entries/items/\\d+/attachments", "Đính kèm chứng từ hoàn hàng");
+        rule("POST", "/api/warehouse/stock-transfers", "Điều chuyển kho (trừ kho chuyển, cộng kho nhận)");
         // Kho — danh mục phụ
         rule("POST", "/api/warehouse/brand/create", "Thêm thương hiệu");
         rule("DELETE", "/api/warehouse/brand/\\d+", "Xoá thương hiệu");
@@ -100,6 +101,7 @@ public final class SystemLogDescriber {
         rule("PUT", "/api/service-ticket/estimate/\\d+/stock-allocation/update", "Cập nhật hàng giữ theo báo giá");
         rule("PUT", "/api/service-ticket/estimate/\\d+/commissions", "Sửa hoa hồng trên báo giá");
         rule("PUT", "/api/service-ticket/estimate/\\d+/item", "Sửa một dòng báo giá");
+        rule("PUT", "/api/service-ticket/estimate/\\d+/item-warehouses", "Chọn kho xuất hàng cho báo giá");
         rule("POST", "/api/webhook/zalo/estimate/sent", "Gửi báo giá cho khách qua Zalo");
         // Phiếu dịch vụ
         rule("PUT", "/api/service-ticket/manage/\\d+/([A-Z_]+)",

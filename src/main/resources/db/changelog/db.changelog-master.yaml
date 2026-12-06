@@ -181,3 +181,6 @@ databaseChangeLog:
   - include:
       file: changes/057-report-data-export.yaml
       relativeToChangelogFile: true
+  - include:
+      file: changes/058-warehouse-transfer.yaml
+      relativeToChangelogFile: true

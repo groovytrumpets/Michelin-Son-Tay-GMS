@@ -79,6 +79,13 @@ public class StockEntryJpa {
     @Column(name = "cancel_reason", length = 500)
     private String cancelReason;
 
+    /**
+     * Phiếu điều chuyển nội bộ đã sinh ra phiếu nhập này (Liquibase 058). Khác NULL nghĩa là
+     * hàng chuyển từ kho khác sang, không phải hàng mua về — báo cáo "Nhập trong kỳ" bỏ qua.
+     */
+    @Column(name = "source_transfer_id")
+    private Integer sourceTransferId;
+
     @PrePersist
     protected void onCreate() {
         createdAt = LocalDateTime.now();

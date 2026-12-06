@@ -819,6 +819,7 @@ public class StockEntryService {
         r.setCancelledBy(entry.getCancelledBy());
         r.setCancelledAt(entry.getCancelledAt());
         r.setCancelReason(entry.getCancelReason());
+        r.setSourceTransferId(entry.getSourceTransferId());
 
         // Enrich: tên và mã kho (để hiển thị trên UI, không cần client gọi thêm API)
         if (entry.getWarehouseId() != null) {

@@ -18,6 +18,7 @@ public enum SystemLogOperation {
     STOCK_ISSUE("Xuất kho / giữ hàng", List.of(
             "/api/warehouse/stock-issues", "/api/warehouse/allocations", "/stock-allocation"), List.of(), List.of()),
     STOCK_RETURN("Hoàn hàng", List.of("/api/warehouse/return-entries"), List.of(), List.of()),
+    STOCK_TRANSFER("Điều chuyển kho", List.of("/api/warehouse/stock-transfers"), List.of(), List.of()),
     WAREHOUSE_SETUP("Thương hiệu, danh mục hàng, đơn vị, kho", List.of(
             "/api/warehouse/brand/", "/api/warehouse/product-line/", "/api/warehouse/item-category",
             "/api/admin/item-category", "/api/warehouse/units", "/api/warehouse/specs",

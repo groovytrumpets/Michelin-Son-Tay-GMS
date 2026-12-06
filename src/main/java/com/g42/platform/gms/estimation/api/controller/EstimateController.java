@@ -10,6 +10,7 @@ import com.g42.platform.gms.estimation.api.dto.EstimateRespondDto;
 import com.g42.platform.gms.estimation.api.dto.EstimateViaAllocationDto;
 import com.g42.platform.gms.estimation.api.dto.StockAllocationDto;
 import com.g42.platform.gms.estimation.api.dto.ItemCateDto;
+import com.g42.platform.gms.estimation.api.dto.request.AssignItemWarehouseReqDto;
 import com.g42.platform.gms.estimation.api.dto.request.EstimateItemReqDto;
 import com.g42.platform.gms.estimation.api.dto.request.EstimateRequestDto;
 import com.g42.platform.gms.estimation.app.service.CommissionAllocationService;
@@ -83,6 +84,13 @@ public class EstimateController {
     ,@RequestBody List<StockAllocationDto> stockAllocationDtos){
         return ResponseEntity.ok(
                 ApiResponses.success(stockAllocationService.updateStockAllocation(estimateId,principal.getStaffId(),stockAllocationDtos)));
+    }
+    /** Chốt kho xuất hàng cho các dòng báo giá lập trên tồn toàn hệ thống (bước xác nhận / giữ hàng). */
+    @PutMapping("/{estimateId}/item-warehouses")
+    public ResponseEntity<ApiResponse<Void>> assignItemWarehouses(@PathVariable Integer estimateId,
+                                                                  @RequestBody List<AssignItemWarehouseReqDto> requests) {
+        estimateService.assignItemWarehouses(estimateId, requests);
+        return ResponseEntity.ok(ApiResponses.success(null));
     }
     @GetMapping("/{estimateId}/stock-allocation-get")
     public ResponseEntity<ApiResponse<List<EstimateViaAllocationDto>>> getStockAllocationByEstimateId(@PathVariable Integer estimateId){

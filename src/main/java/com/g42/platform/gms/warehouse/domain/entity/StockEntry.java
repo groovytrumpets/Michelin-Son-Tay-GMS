@@ -37,6 +37,9 @@ public class StockEntry {
     private LocalDateTime cancelledAt;
     private String cancelReason;
 
+    /** Phiếu điều chuyển nội bộ sinh ra phiếu nhập này; NULL = phiếu nhập bình thường. */
+    private Integer sourceTransferId;
+
     @Builder.Default
     private List<StockEntryItem> items = new ArrayList<>();
 }

@@ -36,4 +36,6 @@ public class StockEntryResponse {
     private String cancelledByName;
     private LocalDateTime cancelledAt;
     private String cancelReason;
+    /** Khác null: phiếu nhập sinh tự động từ phiếu điều chuyển nội bộ này (không phải hàng mua về). */
+    private Integer sourceTransferId;
 }

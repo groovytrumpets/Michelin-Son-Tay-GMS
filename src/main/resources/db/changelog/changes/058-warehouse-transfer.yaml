@@ -1,0 +1,283 @@
+# Phiếu điều chuyển nội bộ giữa các kho (/stock-transfers).
+#
+# MỘT bước: bấm "Xác nhận điều chuyển" là trừ kho chuyển + cộng kho nhận ngay, kho nhận
+# không phải nhập lại. Sau đó in được "phiếu xuất kho điều chuyển" và "phiếu nhập kho điều
+# chuyển" từ cùng dữ liệu.
+#
+# Tồn kho phải khớp lô: lô ở kho chuyển bị trừ, và ở kho nhận sinh lô mới cùng giá nhập /
+# hệ số markup với lô gốc. Lô mới nằm trong MỘT phiếu nhập CONFIRMED tự sinh cho mỗi phiếu
+# chuyển, đánh dấu bằng cột stock_entry.source_transfer_id để báo cáo "Nhập trong kỳ" không
+# tính hàng chuyển nội bộ thành hàng mua về.
+#
+# KHÔNG dùng lại hai bảng stock_transfer / stock_transfer_details cũ: chúng chỉ có trong
+# bản dump gốc (schema trên máy thật không chắc chắn) và chưa từng có code nào ghi vào.
+databaseChangeLog:
+  - changeSet:
+      id: 058-1-create-warehouse-transfer
+      author: gms
+      comment: Phiếu điều chuyển nội bộ giữa hai kho (đã hoàn tất ngay khi tạo)
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - tableExists:
+                tableName: warehouse_transfer
+      changes:
+        - createTable:
+            tableName: warehouse_transfer
+            remarks: Phiếu điều chuyển nội bộ giữa các kho
+            columns:
+              - column:
+                  name: transfer_id
+                  type: INT
+                  autoIncrement: true
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: transfer_code
+                  type: VARCHAR(30)
+                  constraints:
+                    nullable: false
+                    unique: true
+                    uniqueConstraintName: uk_warehouse_transfer_code
+                  remarks: Mã phiếu CK-yyyyMMdd-n
+              - column:
+                  name: from_warehouse_id
+                  type: INT
+                  constraints:
+                    nullable: false
+                  remarks: Kho chuyển (xuất)
+              - column:
+                  name: to_warehouse_id
+                  type: INT
+                  constraints:
+                    nullable: false
+                  remarks: Kho nhận (nhập)
+              - column:
+                  name: status
+                  type: VARCHAR(20)
+                  defaultValue: COMPLETED
+                  constraints:
+                    nullable: false
+                  remarks: COMPLETED — phiếu tạo ra là đã chuyển xong; chưa có huỷ
+              - column:
+                  name: transfer_date
+                  type: DATE
+                  constraints:
+                    nullable: false
+                  remarks: Ngày chuyển in trên phiếu
+              - column:
+                  name: deliverer_name
+                  type: VARCHAR(255)
+                  remarks: Người giao hàng (bên kho chuyển)
+              - column:
+                  name: receiver_name
+                  type: VARCHAR(255)
+                  remarks: Người nhận hàng (bên kho nhận)
+              - column:
+                  name: notes
+                  type: TEXT
+                  remarks: Lý do / ghi chú điều chuyển
+              - column:
+                  name: target_entry_id
+                  type: INT
+                  remarks: Phiếu nhập CONFIRMED tự sinh ở kho nhận, chứa các lô mới
+              - column:
+                  name: created_by
+                  type: INT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: created_at
+                  type: DATETIME
+                  constraints:
+                    nullable: false
+        - createIndex:
+            tableName: warehouse_transfer
+            indexName: idx_warehouse_transfer_date
+            columns:
+              - column:
+                  name: transfer_date
+        - createIndex:
+            tableName: warehouse_transfer
+            indexName: idx_warehouse_transfer_from
+            columns:
+              - column:
+                  name: from_warehouse_id
+        - createIndex:
+            tableName: warehouse_transfer
+            indexName: idx_warehouse_transfer_to
+            columns:
+              - column:
+                  name: to_warehouse_id
+      rollback:
+        - dropTable:
+            tableName: warehouse_transfer
+
+  - changeSet:
+      id: 058-2-create-warehouse-transfer-item
+      author: gms
+      comment: Dòng hàng của phiếu điều chuyển — mỗi dòng là một lô gốc đã chuyển sang một lô mới
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - tableExists:
+                tableName: warehouse_transfer_item
+      changes:
+        - createTable:
+            tableName: warehouse_transfer_item
+            remarks: Dòng hàng của phiếu điều chuyển (một dòng cho mỗi lô gốc)
+            columns:
+              - column:
+                  name: transfer_item_id
+                  type: INT
+                  autoIncrement: true
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: transfer_id
+                  type: INT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_warehouse_transfer_item_transfer
+                    references: warehouse_transfer(transfer_id)
+                    deleteCascade: true
+              - column:
+                  name: item_id
+                  type: INT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: quantity
+                  type: DECIMAL(14,3)
+                  constraints:
+                    nullable: false
+                  remarks: Số lượng chuyển (đơn vị tồn kho)
+              - column:
+                  name: source_entry_item_id
+                  type: INT
+                  remarks: Lô gốc ở kho chuyển; NULL khi lô đã lệch tồn nên phần này không có lô gốc
+              - column:
+                  name: target_entry_item_id
+                  type: INT
+                  remarks: Lô mới sinh ra ở kho nhận
+              - column:
+                  name: import_price
+                  type: DECIMAL(12,2)
+                  remarks: Giá nhập mang theo từ lô gốc
+              - column:
+                  name: serial_codes
+                  type: TEXT
+                  remarks: Mảng JSON số serial đã chuyển (hàng theo dõi serial)
+              - column:
+                  name: notes
+                  type: VARCHAR(255)
+        - createIndex:
+            tableName: warehouse_transfer_item
+            indexName: idx_warehouse_transfer_item_transfer
+            columns:
+              - column:
+                  name: transfer_id
+        - createIndex:
+            tableName: warehouse_transfer_item
+            indexName: idx_warehouse_transfer_item_item
+            columns:
+              - column:
+                  name: item_id
+      rollback:
+        - dropTable:
+            tableName: warehouse_transfer_item
+
+  - changeSet:
+      id: 058-3-stock-entry-source-transfer
+      author: gms
+      comment: Đánh dấu phiếu nhập sinh tự động từ phiếu điều chuyển (không phải hàng mua về)
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - columnExists:
+                tableName: stock_entry
+                columnName: source_transfer_id
+      changes:
+        - addColumn:
+            tableName: stock_entry
+            columns:
+              - column:
+                  name: source_transfer_id
+                  type: INT
+                  remarks: warehouse_transfer.transfer_id nếu phiếu nhập này do điều chuyển nội bộ sinh ra
+        - createIndex:
+            tableName: stock_entry
+            indexName: idx_stock_entry_source_transfer
+            columns:
+              - column:
+                  name: source_transfer_id
+      rollback:
+        - dropIndex:
+            tableName: stock_entry
+            indexName: idx_stock_entry_source_transfer
+        - dropColumn:
+            tableName: stock_entry
+            columnName: source_transfer_id
+
+  - changeSet:
+      id: 058-4-permission-stock-transfer
+      author: gms
+      comment: Mã quyền "Phiếu điều chuyển kho" — xem và lập phiếu
+      preConditions:
+        - onFail: MARK_RAN
+        - sqlCheck:
+            expectedResult: "0"
+            sql: SELECT COUNT(*) FROM permission WHERE code IN ('STOCK_TRANSFER_VIEW','STOCK_TRANSFER_CREATE')
+      changes:
+        - sql:
+            splitStatements: false
+            sql: >-
+              INSERT INTO permission (code, module_code, module_label, group_label, action_code, label, description, sort_order) VALUES
+              ('STOCK_TRANSFER_VIEW','STOCK_TRANSFER','Phiếu điều chuyển kho','Kho & Phụ tùng','VIEW','Xem','Xem phiếu điều chuyển nội bộ giữa các kho (/stock-transfers) và in phiếu xuất / phiếu nhập điều chuyển',356),
+              ('STOCK_TRANSFER_CREATE','STOCK_TRANSFER','Phiếu điều chuyển kho','Kho & Phụ tùng','CREATE','Thêm mới','Lập phiếu điều chuyển: trừ tồn kho chuyển và cộng tồn kho nhận ngay khi xác nhận',357)
+        - sql:
+            comment: Cấp mặc định — quản lý, thủ kho, quản lý kho được lập; kế toán chỉ xem
+            splitStatements: false
+            sql: >-
+              INSERT INTO role_permission (role_id, permission_code)
+              SELECT r.role_id, v.code
+              FROM role r
+              JOIN (
+                          SELECT 'MANAGER' AS role_code, 'STOCK_TRANSFER_VIEW' AS code
+                UNION ALL SELECT 'MANAGER','STOCK_TRANSFER_CREATE'
+                UNION ALL SELECT 'WAREHOUSE_KEEPER','STOCK_TRANSFER_VIEW'
+                UNION ALL SELECT 'WAREHOUSE_KEEPER','STOCK_TRANSFER_CREATE'
+                UNION ALL SELECT 'WAREHOUSE_MANAGER','STOCK_TRANSFER_VIEW'
+                UNION ALL SELECT 'WAREHOUSE_MANAGER','STOCK_TRANSFER_CREATE'
+                UNION ALL SELECT 'ACCOUNTANT','STOCK_TRANSFER_VIEW'
+              ) v ON v.role_code = r.role_code
+              WHERE NOT EXISTS (
+                SELECT 1 FROM role_permission rp
+                WHERE rp.role_id = r.role_id AND rp.permission_code = v.code
+              )
+        - sql:
+            comment: Và ở bộ mặc định để "Khôi phục mặc định" không nuốt mất
+            splitStatements: false
+            sql: >-
+              INSERT INTO role_permission_default (role_id, permission_code)
+              SELECT r.role_id, v.code
+              FROM role r
+              JOIN (
+                          SELECT 'MANAGER' AS role_code, 'STOCK_TRANSFER_VIEW' AS code
+                UNION ALL SELECT 'MANAGER','STOCK_TRANSFER_CREATE'
+                UNION ALL SELECT 'WAREHOUSE_KEEPER','STOCK_TRANSFER_VIEW'
+                UNION ALL SELECT 'WAREHOUSE_KEEPER','STOCK_TRANSFER_CREATE'
+                UNION ALL SELECT 'WAREHOUSE_MANAGER','STOCK_TRANSFER_VIEW'
+                UNION ALL SELECT 'WAREHOUSE_MANAGER','STOCK_TRANSFER_CREATE'
+                UNION ALL SELECT 'ACCOUNTANT','STOCK_TRANSFER_VIEW'
+              ) v ON v.role_code = r.role_code
+              WHERE NOT EXISTS (
+                SELECT 1 FROM role_permission_default rpd
+                WHERE rpd.role_id = r.role_id AND rpd.permission_code = v.code
+              )
+      rollback:
+        - sql: "DELETE FROM role_permission WHERE permission_code IN ('STOCK_TRANSFER_VIEW','STOCK_TRANSFER_CREATE')"
+        - sql: "DELETE FROM role_permission_default WHERE permission_code IN ('STOCK_TRANSFER_VIEW','STOCK_TRANSFER_CREATE')"
+        - sql: "DELETE FROM permission WHERE code IN ('STOCK_TRANSFER_VIEW','STOCK_TRANSFER_CREATE')"

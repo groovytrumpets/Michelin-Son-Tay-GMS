@@ -960,7 +960,8 @@ public class DataExportService {
                 SELECT sei.item_id, SUM(sei.quantity) AS qty
                 FROM stock_entry_item sei
                 JOIN stock_entry se ON se.entry_id = sei.entry_id
-                WHERE se.status = 'CONFIRMED' AND se.entry_date BETWEEN :fromDate AND :toDate
+                WHERE se.status = 'CONFIRMED' AND se.source_transfer_id IS NULL
+                  AND se.entry_date BETWEEN :fromDate AND :toDate
                 GROUP BY sei.item_id
                 """, period, rs -> {
             ItemRow item = items.get(rs.getInt("item_id"));
