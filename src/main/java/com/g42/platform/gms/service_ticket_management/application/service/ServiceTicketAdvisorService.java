@@ -159,9 +159,19 @@ public class ServiceTicketAdvisorService {
     public ServiceTicketDetailResponse updateEstimate(String ticketCode, UpdateServiceTicketRequest request) {
         ServiceTicket ticket = findTicket(ticketCode);
         TicketStatus current = ticket.getTicketStatus();
-        if (current == TicketStatus.PAID || current == TicketStatus.CANCELLED) {
-            throw new CheckInException("Phiếu đang ở trạng thái "
-                    + (current == TicketStatus.PAID ? "đã thanh toán" : "đã huỷ") + " nên không thể chỉnh sửa.");
+        if (current == TicketStatus.CANCELLED) {
+            throw new CheckInException("Phiếu đang ở trạng thái đã huỷ nên không thể chỉnh sửa.");
+        }
+        if (current == TicketStatus.PAID) {
+            // Phiếu đã thu tiền vẫn phải BỔ SUNG được thông tin nhập thiếu lúc tiếp nhận (tên/SĐT/email
+            // khách, kiểu xe, biển số, số km, yêu cầu) — xưởng phát hiện thiếu khi tra lại ở danh bạ.
+            // Ngày giờ (báo cáo doanh thu / khách hàng lọc theo ngày), kiểm tra an toàn và danh sách
+            // dịch vụ thì giữ nguyên: bỏ qua nếu client có gửi.
+            request.setReceivedAt(null);
+            request.setEstimatedDeliveryAt(null);
+            request.setDeliveredAt(null);
+            request.setSafetyInspectionEnabled(null);
+            request.setCatalogItemIds(null);
         }
         // Phiếu đã báo xong (COMPLETED) vẫn phải sửa được thông tin đầu phiếu — nhất là ngày bàn
         // giao, vốn chỉ biết sau khi sửa xong — nhưng không được đổi danh sách dịch vụ nữa.

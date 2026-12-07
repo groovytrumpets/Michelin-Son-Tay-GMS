@@ -24,6 +24,9 @@ public interface VehicleConditionPhotoRepository extends JpaRepository<VehicleCo
      * @return list of photos
      */
     List<VehicleConditionPhotoJpa> findByServiceTicketId(Integer serviceTicketId);
+
+    /** Ảnh tiếp nhận của nhiều phiếu một lượt — lịch sử phiếu ở danh bạ khách hàng. */
+    List<VehicleConditionPhotoJpa> findByServiceTicketIdIn(java.util.Collection<Integer> serviceTicketIds);
     
     /**
      * Find all photos for a specific service ticket and category.

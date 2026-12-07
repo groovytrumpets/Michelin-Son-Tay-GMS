@@ -26,4 +26,8 @@ public class CreateWarehouseRequest {
     private String address;
 
     private Integer managerStaffId;
+
+    /** Ký hiệu kho trên số phiếu (VD MCL). Bỏ trống = lấy theo mã kho. */
+    @Size(max = 12, message = "Ký hiệu trên số phiếu tối đa 12 ký tự")
+    private String docPrefix;
 }

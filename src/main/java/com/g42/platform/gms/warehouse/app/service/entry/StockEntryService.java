@@ -92,12 +92,10 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 
 @Service
@@ -106,14 +104,6 @@ public class StockEntryService {
 
     // Thư mục lưu ảnh chứng từ trên cloud storage
     private static final String FOLDER_STOCK_ENTRY = "garage/warehouse/stock-entry";
-
-    // Format ngày dùng trong mã phiếu: NK-20250504-1
-    private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ofPattern("yyyyMMdd");
-
-    // TODO: SEQ dùng AtomicInteger static sẽ reset về 0 khi restart app.
-    //       Nên thay bằng sequence từ DB hoặc đọc max code hiện tại khi khởi động.
-    //       Hiện tại vòng while check trùng là workaround tạm thời.
-    private static final AtomicInteger SEQ = new AtomicInteger(0);
 
     // ── Repositories & Services được inject qua constructor (Lombok @RequiredArgsConstructor) ──
     private final StockEntryRepo stockEntryRepo;         // CRUD phiếu nhập + items
@@ -128,6 +118,8 @@ public class StockEntryService {
     private final com.g42.platform.gms.warehouse.app.service.catalog.ItemQuantityPolicy itemQuantityPolicy;
     private final com.g42.platform.gms.warehouse.app.service.serial.ItemSerialService itemSerialService;
     private final com.g42.platform.gms.warehouse.infrastructure.repository.CatalogItemJpaRepo catalogItemJpaRepo;
+    // Số phiếu theo số thứ tự + ký hiệu kho: NK-MCL-0001 (bộ đếm trong DB, changeset 060)
+    private final com.g42.platform.gms.warehouse.app.service.catalog.DocumentNumberService documentNumberService;
 
     // ObjectMapper để parse JSON string "items" từ multipart form
     private final ObjectMapper objectMapper = new ObjectMapper().findAndRegisterModules();
@@ -201,7 +193,9 @@ public class StockEntryService {
     public StockEntryResponse create(CreateStockEntryRequest request, Integer staffId) {
         // Bước 1: Tạo header phiếu nhập, chưa có items
         StockEntry entry = StockEntry.builder()
-                .entryCode(generateCode())           // sinh mã NK-yyyyMMdd-{seq}
+                .entryCode(documentNumberService.next(
+                        com.g42.platform.gms.warehouse.app.service.catalog.DocumentNumberService.TYPE_STOCK_ENTRY,
+                        request.getWarehouseId(), stockEntryRepo::existsByCode)) // NK-<ký hiệu kho>-0001
                 .warehouseId(request.getWarehouseId())
                 .supplierName(request.getSupplierName())
                 .entryDate(request.getEntryDate() != null ? request.getEntryDate() : LocalDate.now())
@@ -768,22 +762,6 @@ public class StockEntryService {
                     "Chỉ có thể sửa phiếu ở trạng thái DRAFT");
         }
         return entry;
-    }
-
-    /**
-     * Sinh mã phiếu nhập theo format: NK-yyyyMMdd-{seq}
-     * Ví dụ: NK-20250504-1, NK-20250504-2, ...
-     *
-     * Vòng while check trùng là workaround cho trường hợp SEQ bị reset khi restart.
-     * TODO: Thay SEQ bằng sequence từ DB để đảm bảo unique tuyệt đối.
-     */
-    private String generateCode() {
-        String date = LocalDate.now().format(DATE_FMT);
-        String candidate = String.format("NK-%s-%d", date, SEQ.incrementAndGet());
-        while (stockEntryRepo.existsByCode(candidate)) {
-            candidate = String.format("NK-%s-%d", date, SEQ.incrementAndGet());
-        }
-        return candidate;
     }
 
     /**

@@ -206,6 +206,7 @@ public class WarehouseRepoImpl implements WarehouseRepo {
         jpa.setParentWarehouseId(warehouse.getParentWarehouseId());
         jpa.setAddress(warehouse.getAddress());
         jpa.setManagerStaffId(warehouse.getManagerStaffId());
+        jpa.setDocPrefix(warehouse.getDocPrefix());
         jpa.setIsActive(warehouse.getIsActive());
         jpa.setCreatedAt(warehouse.getCreatedAt());
         return warehouseJpaMapper.toDomain(warehouseJpaRepo.save(jpa));

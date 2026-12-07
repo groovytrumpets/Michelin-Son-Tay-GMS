@@ -61,10 +61,11 @@ public class CustomerRepoImpl implements CustomerRepo {
     @Override
     public CustomerProfile createNewCustomerProfile(CustomerCreateDto customerDto) {
         System.out.println("[DEBUG_PROFILE] phone=" + customerDto.getPhone());
-        if (customerDto.getPhone()==null){
-            throw new CustomerException("Phone must not null!", CustomerErrorCode.INVALID_PHONE);
-        }
-        
+        // Khách định danh bằng biển số thì không có SĐT. Lưu NULL chứ không lưu chuỗi rỗng:
+        // cột phone là UNIQUE, nên hồ sơ đầu tiên mang "" chặn MỌI lần tạo khách không SĐT
+        // sau đó (lỗi trùng khoá → 500, nhân viên thấy "không tạo được khách").
+        customerDto.setPhone(emptyToNull(customerDto.getPhone()));
+
         // Nâng cấp khách vãng lai thành tài khoản: client gửi kèm customerId của hồ sơ
         // đang có. Không có customerId nghĩa là tạo hồ sơ hoàn toàn mới, khi đó số điện
         // thoại phải còn trống — tuyệt đối không ghi đè lên hồ sơ khách khác.
@@ -186,9 +187,9 @@ public class CustomerRepoImpl implements CustomerRepo {
         });
     }
 
-    /** Email rỗng lưu thành NULL để nhiều hồ sơ "chưa có email" không vướng ràng buộc duy nhất. */
-    private String emptyToNull(String email) {
-        return (email == null || email.isBlank()) ? null : email.trim();
+    /** SĐT / email rỗng lưu thành NULL để nhiều hồ sơ "chưa có" không vướng ràng buộc duy nhất. */
+    private String emptyToNull(String value) {
+        return (value == null || value.isBlank()) ? null : value.trim();
     }
 
     @Override

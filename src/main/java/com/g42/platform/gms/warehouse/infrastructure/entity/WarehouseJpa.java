@@ -46,6 +46,11 @@ public class WarehouseJpa {
     @Column(name = "manager_staff_id")
     private Integer managerStaffId;
 
+    /** Ký hiệu kho trên số phiếu nhập/xuất (VD MCL → NK-MCL-0001). NULL = lấy theo mã kho. */
+    @Size(max = 12)
+    @Column(name = "doc_prefix", length = 12)
+    private String docPrefix;
+
     @ColumnDefault("1")
     @Column(name = "is_active")
     private Boolean isActive;

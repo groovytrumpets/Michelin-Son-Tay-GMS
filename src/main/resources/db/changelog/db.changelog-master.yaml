@@ -184,3 +184,9 @@ databaseChangeLog:
   - include:
       file: changes/058-warehouse-transfer.yaml
       relativeToChangelogFile: true
+  - include:
+      file: changes/059-customer-blank-phone-null.yaml
+      relativeToChangelogFile: true
+  - include:
+      file: changes/060-document-number-sequence.yaml
+      relativeToChangelogFile: true

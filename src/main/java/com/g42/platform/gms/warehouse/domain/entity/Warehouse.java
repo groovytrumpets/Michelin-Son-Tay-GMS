@@ -25,6 +25,8 @@ public class Warehouse {
     private Integer parentWarehouseId;
     private String address;
     private Integer managerStaffId;
+    /** Ký hiệu kho trên số phiếu nhập/xuất (VD MCL). null = lấy theo mã kho. */
+    private String docPrefix;
     private Boolean isActive;
     private Instant createdAt;
 

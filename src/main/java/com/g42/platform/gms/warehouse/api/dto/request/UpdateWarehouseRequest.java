@@ -21,4 +21,11 @@ public class UpdateWarehouseRequest {
      * không được chọn kho lỗi; kho tổng (MASTER) luôn là gốc nên không có kho cha.
      */
     private Integer parentWarehouseId;
+
+    /**
+     * Ký hiệu kho trên số phiếu nhập/xuất (VD MCL → NK-MCL-0001). null = giữ nguyên,
+     * chuỗi rỗng = bỏ ký hiệu riêng (quay về lấy theo mã kho). Chỉ ảnh hưởng phiếu tạo SAU khi đổi.
+     */
+    @Size(max = 12, message = "Ký hiệu trên số phiếu tối đa 12 ký tự")
+    private String docPrefix;
 }

@@ -1,6 +1,7 @@
 package com.g42.platform.gms.warehouse.app.service.issue;
 
 
+import com.g42.platform.gms.warehouse.app.service.catalog.DocumentNumberService;
 import com.g42.platform.gms.common.util.Qty;
 import com.g42.platform.gms.estimation.domain.entity.Estimate;
 import com.g42.platform.gms.estimation.domain.entity.EstimateItem;
@@ -65,7 +66,6 @@ import java.math.RoundingMode;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -74,15 +74,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
 public class StockIssueService {
 
-    private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ofPattern("yyyyMMdd");
-    private static final AtomicInteger SEQ = new AtomicInteger(0);
 
     /** Hệ số giá buôn — WHOLESALE bán bằng 85% giá lẻ */
     private static final BigDecimal WHOLESALE_FACTOR = new BigDecimal("0.85");
@@ -107,6 +104,8 @@ public class StockIssueService {
      */
 
     private final StockIssueRepo stockIssueRepo;
+    // Số phiếu theo số thứ tự + ký hiệu kho: XK-MCL-0001 (bộ đếm trong DB, changeset 060)
+    private final DocumentNumberService documentNumberService;
     private final StockAllocationRepo stockAllocationRepo;
     private final InventoryRepo inventoryRepo;
     private final InventoryTransactionRepo transactionRepo;
@@ -187,7 +186,8 @@ public class StockIssueService {
 
         // Tạo phiếu DRAFT
         StockIssue saved = stockIssueRepo.save(StockIssue.builder()
-                .issueCode(generateIssueCode())
+                .issueCode(documentNumberService.next(DocumentNumberService.TYPE_STOCK_ISSUE,
+                        request.getWarehouseId(), stockIssueRepo::existsByCode)) // XK-<ký hiệu kho>-0001
                 .warehouseId(request.getWarehouseId())
                 .issueType(request.getIssueType())
                 .issueReason(request.getIssueReason())
@@ -1039,16 +1039,6 @@ public class StockIssueService {
         return stockIssueRepo.findById(issueId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
                         "Không tìm thấy phiếu xuất kho id=" + issueId));
-    }
-
-    private String generateIssueCode() {
-        String date = LocalDate.now().format(DATE_FMT);
-        int seq = SEQ.incrementAndGet();
-        String candidate = String.format("XK-%s-%d", date, seq);
-        while (stockIssueRepo.existsByCode(candidate)) {
-            candidate = String.format("XK-%s-%d", date, SEQ.incrementAndGet());
-        }
-        return candidate;
     }
 
     private PricingPreview buildDraftPricingPreview(StockIssue issue, StockIssueItem item) {

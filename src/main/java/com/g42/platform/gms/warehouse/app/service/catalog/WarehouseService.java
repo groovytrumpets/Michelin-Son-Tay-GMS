@@ -101,6 +101,7 @@ public class WarehouseService {
         w.setParentWarehouseId(req.getParentWarehouseId());
         w.setAddress(req.getAddress());
         w.setManagerStaffId(validateManager(req.getManagerStaffId()));
+        w.setDocPrefix(DocumentNumberService.sanitizePrefix(req.getDocPrefix()));
         w.setIsActive(true);
         w.setCreatedAt(java.time.Instant.now());
 
@@ -127,6 +128,17 @@ public class WarehouseService {
         }
         if (req.getParentWarehouseId() != null && !req.getParentWarehouseId().equals(w.getParentWarehouseId())) {
             moveUnderParent(w, req.getParentWarehouseId());
+        }
+        // Ký hiệu trên số phiếu: "" = bỏ ký hiệu riêng (về lấy theo mã kho). Chỉ áp dụng cho phiếu
+        // tạo sau khi đổi; phiếu đã có giữ nguyên số. Đổi ký hiệu là sang một dãy số mới (đếm từ 0001
+        // nếu ký hiệu đó chưa dùng bao giờ).
+        if (req.getDocPrefix() != null) {
+            String prefix = DocumentNumberService.sanitizePrefix(req.getDocPrefix());
+            if (!req.getDocPrefix().isBlank() && prefix == null) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                        "Ký hiệu trên số phiếu chỉ gồm chữ và số (VD: MCL, CS1)");
+            }
+            w.setDocPrefix(prefix);
         }
 
         return withManagerNames(List.of(toDto(warehouseRepo.save(w)))).get(0);
@@ -275,6 +287,8 @@ public class WarehouseService {
         dto.setParentWarehouseId(w.getParentWarehouseId());
         dto.setAddress(w.getAddress());
         dto.setManagerStaffId(w.getManagerStaffId());
+        dto.setDocPrefix(w.getDocPrefix());
+        dto.setEffectiveDocPrefix(DocumentNumberService.effectivePrefix(w));
         dto.setIsActive(w.getIsActive());
         dto.setCreatedAt(w.getCreatedAt());
         return dto;

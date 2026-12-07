@@ -22,6 +22,10 @@ public class WarehouseDto {
     private Integer managerStaffId;
     /** Tên nhân viên quản lý kho (null nếu chưa gán). */
     private String managerStaffName;
+    /** Ký hiệu kho đã đặt trên số phiếu (null = chưa đặt, đang dùng theo mã kho). */
+    private String docPrefix;
+    /** Ký hiệu thực tế đang dùng trên số phiếu: docPrefix, hoặc mã kho bỏ dấu/khoảng trắng. */
+    private String effectiveDocPrefix;
     private Boolean isActive;
     private Instant createdAt;
 

@@ -1,0 +1,69 @@
+# Số phiếu nhập / xuất kho chạy theo số thứ tự, đầu số cho biết loại phiếu và kho:
+#   NK-MCL-0001, NK-MCL-0002 ... (nhập kho), XK-MCL-0001 ... (xuất kho)
+#
+# Trước đây mã là NK-yyyyMMdd-n / XK-yyyyMMdd-n với n đếm bằng AtomicInteger trong RAM: khởi
+# động lại backend là đếm lại, số không liên tục và không cho biết phiếu thuộc kho nào.
+#
+# 1) warehouse.doc_prefix: ký hiệu kho in trên số phiếu (VD MCL). Để trống thì dùng mã kho bỏ
+#    dấu/khoảng trắng. Sửa ở màn Quản lý kho.
+# 2) document_sequence: bộ đếm bền vững theo khoá "<loại>-<ký hiệu kho>" (VD "NK-MCL").
+#    Tăng bằng INSERT ... ON DUPLICATE KEY UPDATE trong cùng giao dịch tạo phiếu nên khoá dòng
+#    giữ tới lúc commit: hai người tạo phiếu cùng lúc không bao giờ nhận cùng số, phiếu lỗi
+#    rollback thì số cũng trả lại (không nhảy số).
+# Phiếu cũ giữ nguyên mã cũ.
+databaseChangeLog:
+  - changeSet:
+      id: 060-1-warehouse-doc-prefix
+      author: gms
+      comment: Ký hiệu kho trên số phiếu nhập/xuất
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - columnExists:
+                tableName: warehouse
+                columnName: doc_prefix
+      changes:
+        - addColumn:
+            tableName: warehouse
+            columns:
+              - column:
+                  name: doc_prefix
+                  type: VARCHAR(12)
+                  remarks: Ký hiệu kho trên số phiếu (VD MCL → NK-MCL-0001). NULL = lấy theo mã kho
+      rollback:
+        - dropColumn:
+            tableName: warehouse
+            columnName: doc_prefix
+
+  - changeSet:
+      id: 060-2-document-sequence
+      author: gms
+      comment: Bộ đếm số phiếu theo loại + ký hiệu kho
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - tableExists:
+                tableName: document_sequence
+      changes:
+        - createTable:
+            tableName: document_sequence
+            remarks: Bộ đếm số thứ tự chứng từ (NK-MCL → 1, 2, 3...)
+            columns:
+              - column:
+                  name: seq_key
+                  type: VARCHAR(40)
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: last_value
+                  type: BIGINT
+                  defaultValueNumeric: 0
+                  constraints:
+                    nullable: false
+              - column:
+                  name: updated_at
+                  type: DATETIME
+      rollback:
+        - dropTable:
+            tableName: document_sequence

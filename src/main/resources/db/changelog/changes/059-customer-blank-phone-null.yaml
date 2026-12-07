@@ -1,0 +1,17 @@
+# customer_profile.phone là UNIQUE. Form "Thêm khách hàng" (danh bạ + màn bán linh kiện) gửi
+# phone = "" khi khách chỉ định danh bằng biển số, và backend lưu nguyên chuỗi rỗng. Hồ sơ đầu
+# tiên như vậy (KH01350 trên production) làm MỌI lần tạo khách không SĐT sau đó lỗi trùng khoá ""
+# → 500 → nhân viên thấy "không tạo được khách hàng".
+#
+# Code đã sửa để lưu NULL (CustomerRepoImpl.createNewCustomerProfile); changeset này dọn các
+# hồ sơ đã lỡ mang chuỗi rỗng / toàn khoảng trắng. NULL không vướng UNIQUE nên chạy lại vô hại.
+databaseChangeLog:
+  - changeSet:
+      id: 059-1-customer-blank-phone-null
+      author: gms
+      comment: customer_profile.phone rỗng -> NULL (để không chặn UNIQUE)
+      changes:
+        - sql:
+            sql: UPDATE customer_profile SET phone = NULL WHERE phone IS NOT NULL AND TRIM(phone) = ''
+      rollback:
+        - empty
