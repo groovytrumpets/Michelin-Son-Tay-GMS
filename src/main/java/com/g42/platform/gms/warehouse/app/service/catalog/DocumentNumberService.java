@@ -50,13 +50,15 @@ public class DocumentNumberService {
         return code;
     }
 
+    // LAST_VALUE là từ khoá dành riêng của MySQL 8 (hàm cửa sổ) → tên cột PHẢI bọc `...`,
+    // không thì mọi lần cấp số đều lỗi cú pháp SQL (phiếu nhập/xuất, thu tiền bán hàng, duyệt nhập bù → 500).
     private long nextValue(String key) {
         jdbcTemplate.update(
-                "INSERT INTO document_sequence (seq_key, last_value, updated_at) VALUES (?, 1, NOW()) "
-                        + "ON DUPLICATE KEY UPDATE last_value = last_value + 1, updated_at = NOW()",
+                "INSERT INTO document_sequence (seq_key, `last_value`, updated_at) VALUES (?, 1, NOW()) "
+                        + "ON DUPLICATE KEY UPDATE `last_value` = `last_value` + 1, updated_at = NOW()",
                 key);
         Long value = jdbcTemplate.queryForObject(
-                "SELECT last_value FROM document_sequence WHERE seq_key = ?", Long.class, key);
+                "SELECT `last_value` FROM document_sequence WHERE seq_key = ?", Long.class, key);
         return value == null ? 1L : value;
     }
 
