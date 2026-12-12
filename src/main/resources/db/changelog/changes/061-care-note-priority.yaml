@@ -1,0 +1,51 @@
+# Khách có lưu ý / yêu cầu mới (chuyển từ phiếu ở Danh bạ bằng nút "Lưu ý CSKH") phải hiện ĐẦU
+# danh sách Gọi chăm sóc khách hàng để gọi trước.
+#
+# customer_care_profile.note_pending_at: thời điểm lưu ý được đánh dấu "chờ gọi". Gọi được cho khách
+# (cuộc gọi liên lạc được) hoặc bấm "Bỏ ưu tiên" thì về NULL. Sửa ghi chú ngay trên màn CSKH không
+# đụng tới cột này — chỉ lưu ý chuyển từ phiếu mới đẩy khách lên đầu.
+#
+# 061-2 đánh dấu luôn các lưu ý đã có từ trước mà chưa có cuộc gọi liên lạc được nào sau lần sửa cuối.
+databaseChangeLog:
+  - changeSet:
+      id: 061-1-care-note-pending-at
+      author: gms
+      comment: Lưu ý chăm sóc chờ gọi → ưu tiên gọi trước ở màn CSKH
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - columnExists:
+                tableName: customer_care_profile
+                columnName: note_pending_at
+      changes:
+        - addColumn:
+            tableName: customer_care_profile
+            columns:
+              - column:
+                  name: note_pending_at
+                  type: DATETIME
+                  remarks: Lưu ý mới chờ gọi (ưu tiên đầu danh sách CSKH); NULL = đã gọi / không ưu tiên
+      rollback:
+        - dropColumn:
+            tableName: customer_care_profile
+            columnName: note_pending_at
+
+  - changeSet:
+      id: 061-2-care-note-pending-backfill
+      author: gms
+      comment: Lưu ý đã có mà chưa gọi được cho khách sau lần sửa cuối → chờ gọi
+      changes:
+        - sql:
+            splitStatements: false
+            sql: >-
+              UPDATE customer_care_profile p
+              SET p.note_pending_at = COALESCE(p.updated_at, NOW())
+              WHERE p.note_pending_at IS NULL
+                AND p.care_note IS NOT NULL AND TRIM(p.care_note) <> ''
+                AND NOT EXISTS (
+                  SELECT 1 FROM customer_care_call c
+                  WHERE c.customer_id = p.customer_id AND c.reached = 1
+                    AND c.called_at >= COALESCE(p.updated_at, '1970-01-01')
+                )
+      rollback:
+        - empty

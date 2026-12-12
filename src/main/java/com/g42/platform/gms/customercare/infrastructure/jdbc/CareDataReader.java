@@ -48,7 +48,8 @@ public class CareDataReader {
                                 boolean callSuccess, String note) {
     }
 
-    public record CareProfileRow(String careNote, String preferredTime) {
+    /** @param notePendingAt lưu ý mới chờ gọi (changeset 061), null = không ưu tiên */
+    public record CareProfileRow(String careNote, String preferredTime, LocalDateTime notePendingAt) {
     }
 
     public record PhoneRow(int customerId, String phone) {
@@ -273,11 +274,12 @@ public class CareDataReader {
 
     public Map<Integer, CareProfileRow> careProfiles(Integer onlyCustomerId) {
         List<Object> args = new ArrayList<>();
-        String sql = "SELECT customer_id, care_note, preferred_time FROM customer_care_profile WHERE 1 = 1"
+        String sql = "SELECT customer_id, care_note, preferred_time, note_pending_at FROM customer_care_profile WHERE 1 = 1"
                 + only(onlyCustomerId, "customer_id", args);
         Map<Integer, CareProfileRow> result = new HashMap<>();
         jdbc.query(sql, rs -> {
-            result.put(rs.getInt(1), new CareProfileRow(rs.getString(2), rs.getString(3)));
+            result.put(rs.getInt(1), new CareProfileRow(rs.getString(2), rs.getString(3),
+                    toDateTime(rs.getTimestamp(4))));
         }, args.toArray());
         return result;
     }

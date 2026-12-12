@@ -123,7 +123,8 @@ public class BookingManageService {
                 recipient,
                 request.getFullName(),
                 request.getServices().stream().map(CatalogItem::getItemName).toList(),
-                request.getRequestCode(),
+                // Mã lịch hẹn (ST-SX-…) chứ không phải mã yêu cầu: khách đọc mã này khi đến xưởng
+                booking.getBookingCode() != null ? booking.getBookingCode() : request.getRequestCode(),
                 request.getLocalDateTime(),
                 "Michelin Sơn Tây"
         ));

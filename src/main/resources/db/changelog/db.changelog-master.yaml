@@ -190,3 +190,6 @@ databaseChangeLog:
   - include:
       file: changes/060-document-number-sequence.yaml
       relativeToChangelogFile: true
+  - include:
+      file: changes/061-care-note-priority.yaml
+      relativeToChangelogFile: true

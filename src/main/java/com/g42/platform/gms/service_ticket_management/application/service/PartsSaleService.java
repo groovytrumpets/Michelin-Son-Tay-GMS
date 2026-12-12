@@ -3,7 +3,8 @@ package com.g42.platform.gms.service_ticket_management.application.service;
 import com.g42.platform.gms.billing.api.dto.ServiceBillCreateDto;
 import com.g42.platform.gms.billing.api.dto.ServiceBillDto;
 import com.g42.platform.gms.billing.app.service.BillingService;
-import com.g42.platform.gms.common.enums.CodePrefix;
+import com.g42.platform.gms.branch.service.BranchDirectory;
+import com.g42.platform.gms.branch.service.TicketNumberService;
 import com.g42.platform.gms.common.enums.EstimateEnum;
 import com.g42.platform.gms.estimation.api.internal.EstimateInternalApi;
 import com.g42.platform.gms.estimation.app.service.EstimateService;
@@ -30,7 +31,6 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -56,7 +56,8 @@ public class PartsSaleService {
     private static final String ADVISOR_ROLE = "ADVISOR";
 
     private final ServiceTicketRepo serviceTicketRepo;
-    private final ServiceTicketCodeGenerator ticketCodeGenerator;
+    private final TicketNumberService ticketNumberService;
+    private final BranchDirectory branchDirectory;
     private final TicketAssignmentService ticketAssignmentService;
     private final EstimateInternalApi estimateInternalApi;
     private final EstimateService estimateService;
@@ -443,7 +444,11 @@ public class PartsSaleService {
             ticketCode = booking.getBookingCode();
             ticket.setBookingId(dto.getBookingId());
         } else {
-            ticketCode = ticketCodeGenerator.generateCode(LocalDate.now(), CodePrefix.PARTS_SALE);
+            // Số thứ tự phiếu bán hàng theo xưởng của máy đang bán: ST-BH-0001. Ghi luôn xưởng đó
+            // lên phiếu để đầu mã và xưởng của phiếu luôn khớp nhau.
+            Integer branchId = branchDirectory.resolveCurrent();
+            ticket.setBranchId(branchId);
+            ticketCode = ticketNumberService.next(TicketNumberService.TYPE_PARTS_SALE, branchId);
             ticket.setBookingId(null);
         }
         ticket.setTicketCode(ticketCode);

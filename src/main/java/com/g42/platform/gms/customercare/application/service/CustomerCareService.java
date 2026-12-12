@@ -222,6 +222,17 @@ public class CustomerCareService {
         // khách rời khỏi MỌI danh sách gọi, không riêng màn này.
         if (outcome.isStopsContact()) reader.setDoNotContact(customerId, true);
 
+        // Đã nói chuyện được với khách (hoặc khách không cho gọi nữa) → lưu ý chờ gọi coi như xong,
+        // khách rời vị trí ưu tiên. Gọi không ai nghe thì vẫn giữ ưu tiên cho lần gọi lại.
+        if (outcome.isReached() || outcome.isStopsContact()) {
+            profileRepo.findById(customerId).ifPresent(profile -> {
+                if (profile.getNotePendingAt() != null) {
+                    profile.setNotePendingAt(null);
+                    profileRepo.save(profile);
+                }
+            });
+        }
+
         return detail(customerId);
     }
 
@@ -248,10 +259,20 @@ public class CustomerCareService {
             created.setCustomerId(customerId);
             return created;
         });
+        LocalDateTime now = LocalDateTime.now();
         profile.setCareNote(careNote);
         profile.setPreferredTime(preferredTime);
         profile.setUpdatedBy(staffId);
-        profile.setUpdatedAt(LocalDateTime.now());
+        profile.setUpdatedAt(now);
+        // Ưu tiên gọi: lưu ý chuyển từ phiếu (markPending=true) đẩy khách lên đầu danh sách; sửa
+        // ghi chú ngay trên màn CSKH (markPending=null) giữ nguyên trạng thái; xoá hết ghi chú thì
+        // không còn gì để ưu tiên.
+        Boolean markPending = req != null ? req.getMarkPending() : null;
+        if (careNote == null || Boolean.FALSE.equals(markPending)) {
+            profile.setNotePendingAt(null);
+        } else if (Boolean.TRUE.equals(markPending)) {
+            profile.setNotePendingAt(now);
+        }
         profileRepo.save(profile);
         return detail(customerId);
     }
@@ -349,6 +370,10 @@ public class CustomerCareService {
             if (profile != null) {
                 row.setCareNote(profile.careNote());
                 row.setPreferredTime(profile.preferredTime());
+                if (profile.careNote() != null && !profile.careNote().isBlank() && profile.notePendingAt() != null) {
+                    row.setNotePending(true);
+                    row.setNotePendingAt(profile.notePendingAt());
+                }
             }
 
             row.setDuplicates(duplicates.hintsFor(c.customerId(), phones, row.getVehicles(), customers));
@@ -420,6 +445,13 @@ public class CustomerCareService {
                     || !last.getFollowUpDate().isAfter(today);
             default -> false;
         };
+        // Có lưu ý / yêu cầu mới chờ gọi mà CHƯA gọi lần nào kể từ lúc đó → đến lượt ngay, bất kể
+        // cuộc gọi trước ra sao (VD tháng trước đã hẹn lịch xong). Đã thử gọi mà không ai nghe thì
+        // theo lịch gọi lại như thường, nhưng tới lượt vẫn đứng đầu (priorityGroup).
+        if (!due && row.isNotePending() && status != CareStatus.STOPPED && status != CareStatus.NO_PHONE
+                && (last == null || last.getCalledAt() == null || last.getCalledAt().isBefore(row.getNotePendingAt()))) {
+            due = true;
+        }
 
         row.setStatus(status.name());
         row.setStatusLabel(status.getLabel());
@@ -516,6 +548,8 @@ public class CustomerCareService {
         counts.put(TAB_ALL, rows.size());
         for (CareStatus s : CareStatus.values()) counts.put(s.name(), 0);
         for (CareCustomerRow row : rows) counts.merge(row.getStatus(), 1, Integer::sum);
+        // Không phải tab: số khách có lưu ý mới chờ gọi (thẻ "Lưu ý cần gọi trước" trên màn hình)
+        counts.put("NOTE_PENDING", (int) rows.stream().filter(CareCustomerRow::isNotePending).count());
         return counts;
     }
 
@@ -587,6 +621,7 @@ public class CustomerCareService {
             case "INVALID_PHONE" -> row -> row.getPhone() != null && !row.isPhoneValid();
             case "RETURNED" -> CareCustomerRow::isReturnedAfterCall;
             case "HAS_CARE_NOTE" -> row -> row.getCareNote() != null;
+            case "NOTE_PENDING" -> CareCustomerRow::isNotePending;
             default -> row -> true;
         };
     }
@@ -611,9 +646,10 @@ public class CustomerCareService {
                     Comparator.nullsLast(Comparator.naturalOrder())).thenComparing(bySpendDesc).thenComparing(tie);
             case "NAME_ASC" -> Comparator.comparing((CareCustomerRow r) -> Objects.toString(
                     ImportNormalizer.stripDiacritics(r.getFullName()), "￿")).thenComparing(tie);
-            // Ưu tiên: hẹn gọi lại đã tới ngày (cũ nhất trước) → chưa gọi → chưa liên lạc được,
-            // trong mỗi nhóm khách chi nhiều hơn lên trước.
+            // Ưu tiên: có lưu ý mới chờ gọi (lưu ý cũ nhất trước) → hẹn gọi lại đã tới ngày (cũ nhất
+            // trước) → chưa gọi → chưa liên lạc được, trong mỗi nhóm khách chi nhiều hơn lên trước.
             default -> Comparator.comparingInt(this::priorityGroup)
+                    .thenComparing(CareCustomerRow::getNotePendingAt, Comparator.nullsLast(Comparator.naturalOrder()))
                     .thenComparing(CareCustomerRow::getFollowUpDate, Comparator.nullsLast(Comparator.naturalOrder()))
                     .thenComparing(bySpendDesc)
                     .thenComparing(tie);
@@ -621,10 +657,11 @@ public class CustomerCareService {
     }
 
     private int priorityGroup(CareCustomerRow row) {
-        if (row.isDue() && row.getFollowUpDate() != null) return 0;
-        if (CareStatus.NOT_CALLED.name().equals(row.getStatus())) return 1;
-        if (row.isDue()) return 2;
-        return 3;
+        if (row.isDue() && row.isNotePending()) return 0;
+        if (row.isDue() && row.getFollowUpDate() != null) return 1;
+        if (CareStatus.NOT_CALLED.name().equals(row.getStatus())) return 2;
+        if (row.isDue()) return 3;
+        return 4;
     }
 
     // ================================================================ tiện ích

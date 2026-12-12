@@ -10,8 +10,7 @@ import com.g42.platform.gms.booking.customer.domain.enums.BookingStatus;
 import com.g42.platform.gms.booking.customer.domain.exception.BookingException;
 import com.g42.platform.gms.booking.customer.infrastructure.entity.CatalogItemJpaEntity;
 import com.g42.platform.gms.booking_management.api.internal.BookingManageInternalApi;
-import com.g42.platform.gms.common.enums.CodePrefix;
-import com.g42.platform.gms.common.exception.CodeGenerationException;
+import com.g42.platform.gms.branch.service.TicketNumberService;
 import com.g42.platform.gms.booking.customer.domain.repository.BookingRepository;
 import com.g42.platform.gms.booking.customer.domain.repository.IpBlacklistRepository;
 import com.g42.platform.gms.catalog.infrastructure.repository.CatalogItemRepository;
@@ -81,7 +80,7 @@ public class BookingService {
     private final CatalogItemRepository catalogItemRepository;
     private final SlotService slotService;
     private final IpBlacklistRepository ipBlacklistRepository;
-    private final BookingCodeGenerator bookingCodeGenerator;
+    private final TicketNumberService ticketNumberService;
     private final com.g42.platform.gms.catalog.infrastructure.repository.ComboItemRepository comboItemRepository;
     private final VehicleRepository vehicleRepository;
     private final com.g42.platform.gms.branch.service.BranchDirectory branchDirectory;
@@ -194,15 +193,10 @@ public class BookingService {
         // === 6. TÍNH DURATION ===
         int estimatedDuration = calculateEstimatedDuration(booking.getCatalogItemIds());
 
-        // === 7. GENERATE BOOKING CODE (MST_XXXXXX) ===
-        try {
-            String bookingCode = bookingCodeGenerator.generateCode(LocalDate.now(), CodePrefix.BOOKING);
-            booking.setBookingCode(bookingCode);
-            log.info("Generated booking code: {}", bookingCode);
-        } catch (CodeGenerationException e) {
-            log.error("Failed to generate booking code: {}", e.getMessage());
-            throw new BookingException("Không thể tạo mã booking: " + e.getMessage());
-        }
+        // === 7. MÃ LỊCH HẸN (= mã phiếu sửa xe khi check-in), số thứ tự theo xưởng: ST-SX-0001 ===
+        String bookingCode = ticketNumberService.next(TicketNumberService.TYPE_SERVICE, booking.getBranchId());
+        booking.setBookingCode(bookingCode);
+        log.info("Generated booking code: {}", bookingCode);
 
         // === 8. SAVE BOOKING VÀO DATABASE ===
         booking.initializeDefaults();
@@ -518,15 +512,14 @@ public class BookingService {
         }
         */
         
-        // === 5. GENERATE BOOKING CODE (MST_XXXXXX) ===
-        try {
-            String bookingCode = bookingCodeGenerator.generateCode(LocalDate.now(), CodePrefix.BOOKING);
-            booking.setBookingCode(bookingCode);
-            log.info("Generated booking code: {}", bookingCode);
-        } catch (CodeGenerationException e) {
-            log.error("Failed to generate booking code: {}", e.getMessage());
-            throw new BookingException("Không thể tạo mã booking: " + e.getMessage());
-        }
+        // === 5. MÃ LỊCH HẸN (= mã phiếu khi check-in), số thứ tự theo xưởng ===
+        // Lịch hẹn để bán hàng (isPartsSale) đánh số theo dãy phiếu bán hàng ST-BH-…, còn lại ST-SX-…
+        String bookingCode = ticketNumberService.next(
+                Boolean.TRUE.equals(booking.getIsPartsSale())
+                        ? TicketNumberService.TYPE_PARTS_SALE : TicketNumberService.TYPE_SERVICE,
+                booking.getBranchId());
+        booking.setBookingCode(bookingCode);
+        log.info("Generated booking code: {}", bookingCode);
         
         // === 6. SAVE BOOKING VÀO DATABASE ===
         booking.initializeDefaults();

@@ -4,6 +4,7 @@ import com.g42.platform.gms.auth.entity.CustomerProfile;
 import com.g42.platform.gms.auth.repository.CustomerProfileRepository;
 import com.g42.platform.gms.booking.customer.api.dto.BookingResponse;
 import com.g42.platform.gms.booking.customer.domain.enums.BookingRequestStatus;
+import com.g42.platform.gms.branch.service.TicketNumberService;
 import com.g42.platform.gms.booking_management.api.dto.CustomerDto;
 import com.g42.platform.gms.booking_management.api.dto.confirmed.BookedRespond;
 import com.g42.platform.gms.booking_management.api.dto.requesting.QueueOrderItem;
@@ -37,6 +38,7 @@ import java.util.stream.Collectors;
 @AllArgsConstructor
 public class BookingManageRepositoryImpl implements BookingManageRepository {
     private final BookingManageJpaRepository bookingManageJpaRepository;
+    private final TicketNumberService ticketNumberService;
     private final BookingMDetailJpaRepo bookingMDetailJpaRepo;
     private final BookingManagerMapper bookingManagerMapper;
     private final BookingDetailManagerMapper bookingDetailManagerMapper;
@@ -163,9 +165,9 @@ public class BookingManageRepositoryImpl implements BookingManageRepository {
         //todo: fixing architect, not call customer another module repo
         Booking booking = new Booking();
         booking.setCreatedAt(LocalDateTime.now());
-        booking.setBookingCode(request.getRequestCode());
-        System.out.println("booking code: " + booking.getBookingCode());
-        System.out.println("booking request code: " + request.getRequestCode());
+        // Mã lịch hẹn mới theo số thứ tự của xưởng (ST-SX-0001), KHÔNG dùng lại mã yêu cầu: yêu cầu
+        // đặt online bị từ chối / hết hạn rất nhiều, dùng chung dãy số thì phiếu sửa xe nhảy số lung tung.
+        booking.setBookingCode(ticketNumberService.next(TicketNumberService.TYPE_SERVICE, request.getBranchId()));
         //todo: find maxQueueOrder
         Integer maxQueueOrder = bookingManageJpaRepository.findMaxQueueOrderBySLotDate(request.getScheduledDate(),request.getScheduledTime());
         booking.setQueueOrder(maxQueueOrder!=null?maxQueueOrder+1:1);

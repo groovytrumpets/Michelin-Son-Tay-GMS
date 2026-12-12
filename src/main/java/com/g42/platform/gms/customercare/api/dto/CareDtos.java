@@ -73,6 +73,13 @@ public final class CareDtos {
 
         private String careNote;
         private String preferredTime;
+
+        /**
+         * Có lưu ý / yêu cầu mới (chuyển từ phiếu) chưa gọi được cho khách → hiện đầu danh sách.
+         * Hết khi có cuộc gọi liên lạc được hoặc nhân viên bấm "Bỏ ưu tiên".
+         */
+        private boolean notePending;
+        private LocalDateTime notePendingAt;
     }
 
     @Data
@@ -184,6 +191,11 @@ public final class CareDtos {
     public static class CareProfileRequest {
         private String careNote;
         private String preferredTime;
+        /**
+         * true = đánh dấu lưu ý chờ gọi (khách lên đầu danh sách CSKH) — nút "Lưu ý CSKH" ở Danh bạ
+         * gửi true; false = bỏ ưu tiên; null = giữ nguyên (sửa ghi chú ngay trên màn CSKH).
+         */
+        private Boolean markPending;
     }
 
     @Data

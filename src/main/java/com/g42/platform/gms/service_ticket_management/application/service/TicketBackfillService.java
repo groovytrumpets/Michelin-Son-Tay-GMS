@@ -10,9 +10,9 @@ import com.g42.platform.gms.billing.api.dto.ServiceBillCreateDto;
 import com.g42.platform.gms.billing.api.dto.ServiceBillDto;
 import com.g42.platform.gms.billing.app.service.BillingService;
 import com.g42.platform.gms.branch.service.BranchDirectory;
+import com.g42.platform.gms.branch.service.TicketNumberService;
 import com.g42.platform.gms.billing.app.service.PaymentProofService;
 import com.g42.platform.gms.billing.infrastructure.repository.PaymentProofJpaRepo;
-import com.g42.platform.gms.common.enums.CodePrefix;
 import com.g42.platform.gms.common.enums.EstimateEnum;
 import com.g42.platform.gms.customer.domain.enums.CustomerType;
 import com.g42.platform.gms.estimation.api.internal.EstimateInternalApi;
@@ -108,7 +108,7 @@ public class TicketBackfillService {
 
     private final ServiceTicketRepo serviceTicketRepo;
     private final ServiceTicketRepository serviceTicketJpaRepo;
-    private final ServiceTicketCodeGenerator ticketCodeGenerator;
+    private final TicketNumberService ticketNumberService;
     private final TicketAssignmentService ticketAssignmentService;
     private final EstimateInternalApi estimateInternalApi;
     private final EstimateService estimateService;
@@ -182,11 +182,12 @@ public class TicketBackfillService {
                 CustomerProfile customer = customerRepository.findById(requireId(req.getCustomerId(), "khách hàng"))
                         .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy khách hàng: " + req.getCustomerId()));
                 ticket.setCustomerId(customer.getCustomerId());
-                ticket.setTicketCode(ticketCodeGenerator.generateCode(actualAt.toLocalDate(), CodePrefix.PARTS_SALE));
             } else {
                 resolveServiceCustomerAndVehicle(req, ticket);
-                ticket.setTicketCode(ticketCodeGenerator.generateCode(actualAt.toLocalDate(), CodePrefix.SERVICE_TICKET));
             }
+            // Phiếu nhập bù (sửa xe lẫn bán hàng) có dãy số riêng theo xưởng: ST-NB-0001, để dãy
+            // phiếu sửa xe / bán hàng hằng ngày không bị chen số của lượt nhập lại từ sổ.
+            ticket.setTicketCode(ticketNumberService.next(TicketNumberService.TYPE_BACKFILL, ticket.getBranchId()));
         }
 
         // Người đã làm: nhập thiếu dòng mà bỏ trống thì lấy theo phiếu gốc (cùng một lượt xe vào)

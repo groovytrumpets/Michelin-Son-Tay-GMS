@@ -31,4 +31,11 @@ public class CustomerCareProfileJpa {
 
     @Column(name = "updated_at")
     private LocalDateTime updatedAt;
+
+    /**
+     * Lưu ý mới chờ gọi (changeset 061): có giá trị thì khách hiện đầu danh sách CSKH. Đặt khi lưu ý
+     * được chuyển từ phiếu ở Danh bạ; về null khi gọi được cho khách hoặc bấm "Bỏ ưu tiên".
+     */
+    @Column(name = "note_pending_at")
+    private LocalDateTime notePendingAt;
 }

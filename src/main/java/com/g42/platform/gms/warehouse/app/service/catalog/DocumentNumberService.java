@@ -1,9 +1,9 @@
 package com.g42.platform.gms.warehouse.app.service.catalog;
 
+import com.g42.platform.gms.common.service.DocumentSequenceCounter;
 import com.g42.platform.gms.warehouse.domain.entity.Warehouse;
 import com.g42.platform.gms.warehouse.domain.repository.WarehouseRepo;
 import lombok.RequiredArgsConstructor;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -30,7 +30,7 @@ public class DocumentNumberService {
     public static final int MAX_PREFIX_LENGTH = 12;
     private static final String FALLBACK_PREFIX = "KHO";
 
-    private final JdbcTemplate jdbcTemplate;
+    private final DocumentSequenceCounter sequenceCounter;
     private final WarehouseRepo warehouseRepo;
 
     /**
@@ -45,21 +45,9 @@ public class DocumentNumberService {
         String key = type + "-" + prefix;
         String code;
         do {
-            code = String.format("%s-%04d", key, nextValue(key));
+            code = String.format("%s-%04d", key, sequenceCounter.next(key));
         } while (taken != null && taken.test(code));
         return code;
-    }
-
-    // LAST_VALUE là từ khoá dành riêng của MySQL 8 (hàm cửa sổ) → tên cột PHẢI bọc `...`,
-    // không thì mọi lần cấp số đều lỗi cú pháp SQL (phiếu nhập/xuất, thu tiền bán hàng, duyệt nhập bù → 500).
-    private long nextValue(String key) {
-        jdbcTemplate.update(
-                "INSERT INTO document_sequence (seq_key, `last_value`, updated_at) VALUES (?, 1, NOW()) "
-                        + "ON DUPLICATE KEY UPDATE `last_value` = `last_value` + 1, updated_at = NOW()",
-                key);
-        Long value = jdbcTemplate.queryForObject(
-                "SELECT `last_value` FROM document_sequence WHERE seq_key = ?", Long.class, key);
-        return value == null ? 1L : value;
     }
 
     /** Ký hiệu đang dùng của kho: ký hiệu riêng nếu đã đặt, không thì mã kho bỏ dấu/khoảng trắng. */
