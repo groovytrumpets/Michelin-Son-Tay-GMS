@@ -75,11 +75,29 @@ public final class CareDtos {
         private String preferredTime;
 
         /**
-         * Có lưu ý / yêu cầu mới (chuyển từ phiếu) chưa gọi được cho khách → hiện đầu danh sách.
+         * Có lưu ý / yêu cầu mới chưa gọi được cho khách → hiện đầu danh sách. Hai nguồn:
+         *  - TỰ ĐỘNG: phiếu có ghi "Dịch vụ / Yêu cầu" (hoặc cột "Lưu ý" của sổ cũ) mới hơn cuộc gọi
+         *    liên lạc được gần nhất — xem pendingVisitNotes;
+         *  - bấm tay "Lưu ý CSKH" / "Ưu tiên gọi trước" (note_pending_at) — xem manualNotePending.
          * Hết khi có cuộc gọi liên lạc được hoặc nhân viên bấm "Bỏ ưu tiên".
+         * notePendingAt = lúc lưu ý mới nhất trong số đó được ghi.
          */
         private boolean notePending;
         private LocalDateTime notePendingAt;
+        /** Ưu tiên do bấm tay (careNote), không phải từ phiếu. */
+        private boolean manualNotePending;
+        /** Lưu ý / yêu cầu trên phiếu chưa gọi được cho khách, mới nhất trước (tối đa 3). */
+        private List<VisitNote> pendingVisitNotes = new ArrayList<>();
+    }
+
+    /** Lưu ý / yêu cầu ghi trên một lượt đến xưởng. */
+    @Data
+    public static class VisitNote {
+        private LocalDateTime notedAt;
+        /** SYSTEM (phiếu trong phần mềm) | LEGACY (sổ cũ) */
+        private String source;
+        private String ticketCode;
+        private String text;
     }
 
     @Data

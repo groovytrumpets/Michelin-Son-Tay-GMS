@@ -266,12 +266,16 @@ public class CustomerCareService {
         profile.setUpdatedAt(now);
         // Ưu tiên gọi: lưu ý chuyển từ phiếu (markPending=true) đẩy khách lên đầu danh sách; sửa
         // ghi chú ngay trên màn CSKH (markPending=null) giữ nguyên trạng thái; xoá hết ghi chú thì
-        // không còn gì để ưu tiên.
+        // không còn gì để ưu tiên. "Bỏ ưu tiên" (markPending=false) gạt luôn các lưu ý tự động từ
+        // phiếu đã ghi tới lúc này — phiếu sau có lưu ý mới thì khách lại lên đầu.
         Boolean markPending = req != null ? req.getMarkPending() : null;
         if (careNote == null || Boolean.FALSE.equals(markPending)) {
             profile.setNotePendingAt(null);
         } else if (Boolean.TRUE.equals(markPending)) {
             profile.setNotePendingAt(now);
+        }
+        if (Boolean.FALSE.equals(markPending)) {
+            profile.setNoteAckAt(now);
         }
         profileRepo.save(profile);
         return detail(customerId);
@@ -299,13 +303,19 @@ public class CustomerCareService {
         Map<Integer, CallRow> latestCalls = reader.latestCalls(onlyCustomerId);
         Map<Integer, CareProfileRow> profiles = reader.careProfiles(onlyCustomerId);
         Map<Integer, String> staffNames = reader.staffNames();
+        Map<Integer, List<VisitNoteRow>> visitNotes = reader.visitNotes(onlyCustomerId);
+        Map<Integer, LocalDateTime> lastReachedCall = reader.lastReachedCalls(onlyCustomerId);
 
-        // Sổ cũ: giữ lượt mới nhất có ghi kết quả gọi + đếm số lượt đó
+        // Sổ cũ: giữ lượt mới nhất có ghi kết quả gọi + đếm số lượt đó + lần gần nhất gọi được khách
         Map<Integer, LegacyCallRow> latestLegacyCall = new HashMap<>();
         Map<Integer, Integer> legacyCallCounts = new HashMap<>();
+        Map<Integer, LocalDateTime> lastLegacyReached = new HashMap<>();
         for (LegacyCallRow row : reader.legacyCalls(onlyCustomerId)) {
             latestLegacyCall.putIfAbsent(row.customerId(), row); // truy vấn đã sắp mới nhất trước
             legacyCallCounts.merge(row.customerId(), 1, Integer::sum);
+            if (row.visitedAt() != null && toEntry(row).isReached()) {
+                lastLegacyReached.merge(row.customerId(), row.visitedAt(), CustomerCareService::later);
+            }
         }
 
         DuplicateIndex duplicates = buildDuplicateIndex(customers);
@@ -372,9 +382,13 @@ public class CustomerCareService {
                 row.setPreferredTime(profile.preferredTime());
                 if (profile.careNote() != null && !profile.careNote().isBlank() && profile.notePendingAt() != null) {
                     row.setNotePending(true);
+                    row.setManualNotePending(true);
                     row.setNotePendingAt(profile.notePendingAt());
                 }
             }
+            applyVisitNotes(row, visitNotes.getOrDefault(c.customerId(), List.of()),
+                    later(later(lastReachedCall.get(c.customerId()), lastLegacyReached.get(c.customerId())),
+                            profile != null ? profile.noteAckAt() : null));
 
             row.setDuplicates(duplicates.hintsFor(c.customerId(), phones, row.getVehicles(), customers));
 
@@ -395,6 +409,45 @@ public class CustomerCareService {
             }
         }
         return result;
+    }
+
+    /** Số lưu ý từ phiếu hiện kèm mỗi khách — đủ để biết gọi hỏi chuyện gì, không làm dòng quá dài. */
+    private static final int MAX_PENDING_VISIT_NOTES = 3;
+
+    /**
+     * Lưu ý / yêu cầu ghi trên phiếu TỰ đưa khách lên đầu danh sách (không cần bấm "Lưu ý CSKH"):
+     * mọi lưu ý ghi SAU lần gần nhất đã xử lý xong — cuộc gọi liên lạc được (phần mềm hoặc sổ cũ)
+     * hoặc lần bấm "Bỏ ưu tiên". Suy ra lúc đọc nên phiếu sửa yêu cầu là danh sách đổi theo ngay.
+     *
+     * Khách đã ngừng liên hệ hoặc không có số để gọi thì không ưu tiên — gọi không được.
+     *
+     * @param notes     lưu ý của khách, mới nhất trước
+     * @param handledAt lần gần nhất đã xử lý lưu ý, null = chưa bao giờ
+     */
+    static void applyVisitNotes(CareCustomerRow row, List<VisitNoteRow> notes, LocalDateTime handledAt) {
+        if (row.isDoNotContact() || row.getPhone() == null || notes.isEmpty()) return;
+        List<VisitNote> pending = new ArrayList<>();
+        for (VisitNoteRow n : notes) {
+            if (n.notedAt() == null || (handledAt != null && !n.notedAt().isAfter(handledAt))) break;
+            if (pending.size() < MAX_PENDING_VISIT_NOTES) {
+                VisitNote note = new VisitNote();
+                note.setNotedAt(n.notedAt());
+                note.setSource(n.source());
+                note.setTicketCode(n.ticketCode());
+                note.setText(n.text());
+                pending.add(note);
+            }
+        }
+        if (pending.isEmpty()) return;
+        row.setPendingVisitNotes(pending);
+        row.setNotePending(true);
+        row.setNotePendingAt(later(row.getNotePendingAt(), pending.get(0).getNotedAt()));
+    }
+
+    private static LocalDateTime later(LocalDateTime a, LocalDateTime b) {
+        if (a == null) return b;
+        if (b == null) return a;
+        return a.isAfter(b) ? a : b;
     }
 
     /**
@@ -646,10 +699,11 @@ public class CustomerCareService {
                     Comparator.nullsLast(Comparator.naturalOrder())).thenComparing(bySpendDesc).thenComparing(tie);
             case "NAME_ASC" -> Comparator.comparing((CareCustomerRow r) -> Objects.toString(
                     ImportNormalizer.stripDiacritics(r.getFullName()), "￿")).thenComparing(tie);
-            // Ưu tiên: có lưu ý mới chờ gọi (lưu ý cũ nhất trước) → hẹn gọi lại đã tới ngày (cũ nhất
-            // trước) → chưa gọi → chưa liên lạc được, trong mỗi nhóm khách chi nhiều hơn lên trước.
+            // Ưu tiên: có lưu ý mới chờ gọi (lưu ý MỚI NHẤT trước — khách vừa rời xưởng gọi trước,
+            // lưu ý tồn từ sổ cũ xuống sau) → hẹn gọi lại đã tới ngày (cũ nhất trước) → chưa gọi →
+            // chưa liên lạc được, trong mỗi nhóm khách chi nhiều hơn lên trước.
             default -> Comparator.comparingInt(this::priorityGroup)
-                    .thenComparing(CareCustomerRow::getNotePendingAt, Comparator.nullsLast(Comparator.naturalOrder()))
+                    .thenComparing(CareCustomerRow::getNotePendingAt, Comparator.nullsLast(Comparator.reverseOrder()))
                     .thenComparing(CareCustomerRow::getFollowUpDate, Comparator.nullsLast(Comparator.naturalOrder()))
                     .thenComparing(bySpendDesc)
                     .thenComparing(tie);

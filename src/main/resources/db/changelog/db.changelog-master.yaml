@@ -193,3 +193,6 @@ databaseChangeLog:
   - include:
       file: changes/061-care-note-priority.yaml
       relativeToChangelogFile: true
+  - include:
+      file: changes/062-care-note-ack.yaml
+      relativeToChangelogFile: true

@@ -48,8 +48,22 @@ public class CareDataReader {
                                 boolean callSuccess, String note) {
     }
 
-    /** @param notePendingAt lưu ý mới chờ gọi (changeset 061), null = không ưu tiên */
-    public record CareProfileRow(String careNote, String preferredTime, LocalDateTime notePendingAt) {
+    /**
+     * @param notePendingAt lưu ý mới chờ gọi (changeset 061), null = không ưu tiên
+     * @param noteAckAt     mốc "Bỏ ưu tiên" (changeset 062): lưu ý từ phiếu trước mốc này không còn ưu tiên
+     */
+    public record CareProfileRow(String careNote, String preferredTime, LocalDateTime notePendingAt,
+                                 LocalDateTime noteAckAt) {
+    }
+
+    /**
+     * Lưu ý / yêu cầu ghi trên một lượt đến xưởng: phiếu trong phần mềm (cột "Dịch vụ / Yêu cầu" ở
+     * Danh bạ = service_ticket.customer_request) hoặc cột "Lưu ý" của sổ cũ.
+     *
+     * @param source SYSTEM | LEGACY
+     */
+    public record VisitNoteRow(int customerId, LocalDateTime notedAt, String source, String ticketCode,
+                               String text) {
     }
 
     public record PhoneRow(int customerId, String phone) {
@@ -274,12 +288,66 @@ public class CareDataReader {
 
     public Map<Integer, CareProfileRow> careProfiles(Integer onlyCustomerId) {
         List<Object> args = new ArrayList<>();
-        String sql = "SELECT customer_id, care_note, preferred_time, note_pending_at FROM customer_care_profile WHERE 1 = 1"
+        String sql = "SELECT customer_id, care_note, preferred_time, note_pending_at, note_ack_at"
+                + " FROM customer_care_profile WHERE 1 = 1"
                 + only(onlyCustomerId, "customer_id", args);
         Map<Integer, CareProfileRow> result = new HashMap<>();
         jdbc.query(sql, rs -> {
             result.put(rs.getInt(1), new CareProfileRow(rs.getString(2), rs.getString(3),
-                    toDateTime(rs.getTimestamp(4))));
+                    toDateTime(rs.getTimestamp(4)), toDateTime(rs.getTimestamp(5))));
+        }, args.toArray());
+        return result;
+    }
+
+    /**
+     * Mọi lưu ý / yêu cầu ghi trên các lượt đến xưởng, mới nhất trước.
+     *
+     * Phiếu: chỉ phiếu đã xong việc (COMPLETED / PAID) — phiếu đang làm thì khách còn ở xưởng, phiếu
+     * huỷ thường là phiếu trùng. Ngày lưu ý = ngày tiếp nhận xe. Sổ cũ: ngày của lượt đó.
+     */
+    public Map<Integer, List<VisitNoteRow>> visitNotes(Integer onlyCustomerId) {
+        Map<Integer, List<VisitNoteRow>> result = new HashMap<>();
+
+        List<Object> args = new ArrayList<>();
+        String ticketSql = "SELECT st.customer_id, st.received_at, st.ticket_code, st.customer_request"
+                + " FROM service_ticket st"
+                + " WHERE (st.is_deleted = 0 OR st.is_deleted IS NULL)"
+                + " AND st.ticket_status IN ('COMPLETED','PAID')"
+                + " AND st.received_at IS NOT NULL AND st.customer_id IS NOT NULL"
+                + " AND st.customer_request IS NOT NULL AND TRIM(st.customer_request) <> ''"
+                + only(onlyCustomerId, "st.customer_id", args);
+        jdbc.query(ticketSql, rs -> {
+            VisitNoteRow row = new VisitNoteRow(rs.getInt(1), toDateTime(rs.getTimestamp(2)), "SYSTEM",
+                    rs.getString(3), rs.getString(4).trim());
+            result.computeIfAbsent(row.customerId(), k -> new ArrayList<>()).add(row);
+        }, args.toArray());
+
+        args = new ArrayList<>();
+        String legacySql = "SELECT lv.customer_id, lv.visited_at, lv.legacy_ticket_code, lv.customer_note"
+                + " FROM legacy_visit lv"
+                + " WHERE lv.visited_at IS NOT NULL AND lv.customer_id IS NOT NULL"
+                + " AND lv.customer_note IS NOT NULL AND TRIM(lv.customer_note) <> ''"
+                + only(onlyCustomerId, "lv.customer_id", args);
+        jdbc.query(legacySql, rs -> {
+            VisitNoteRow row = new VisitNoteRow(rs.getInt(1), toDateTime(rs.getTimestamp(2)), "LEGACY",
+                    rs.getString(3), rs.getString(4).trim());
+            result.computeIfAbsent(row.customerId(), k -> new ArrayList<>()).add(row);
+        }, args.toArray());
+
+        Comparator<VisitNoteRow> newestFirst = Comparator.comparing(VisitNoteRow::notedAt).reversed();
+        result.values().forEach(list -> list.sort(newestFirst));
+        return result;
+    }
+
+    /** Cuộc gọi liên lạc được gần nhất trong phần mềm, theo khách. */
+    public Map<Integer, LocalDateTime> lastReachedCalls(Integer onlyCustomerId) {
+        List<Object> args = new ArrayList<>();
+        String sql = "SELECT cc.customer_id, MAX(cc.called_at) FROM customer_care_call cc WHERE cc.reached = 1"
+                + only(onlyCustomerId, "cc.customer_id", args)
+                + " GROUP BY cc.customer_id";
+        Map<Integer, LocalDateTime> result = new HashMap<>();
+        jdbc.query(sql, rs -> {
+            result.put(rs.getInt(1), toDateTime(rs.getTimestamp(2)));
         }, args.toArray());
         return result;
     }

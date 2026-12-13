@@ -38,4 +38,11 @@ public class CustomerCareProfileJpa {
      */
     @Column(name = "note_pending_at")
     private LocalDateTime notePendingAt;
+
+    /**
+     * Mốc bấm "Bỏ ưu tiên" (changeset 062): lưu ý / yêu cầu ghi trên phiếu trước mốc này không còn
+     * tự đưa khách lên đầu danh sách. Lưu ý ghi trên phiếu sau mốc này vẫn ưu tiên như thường.
+     */
+    @Column(name = "note_ack_at")
+    private LocalDateTime noteAckAt;
 }

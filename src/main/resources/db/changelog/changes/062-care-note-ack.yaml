@@ -1,0 +1,29 @@
+# Lưu ý / yêu cầu ghi trên phiếu (service_ticket.customer_request) và cột "Lưu ý" của sổ cũ
+# (legacy_visit.customer_note) TỰ đưa khách lên đầu danh sách Gọi chăm sóc khách hàng, không cần
+# bấm "Lưu ý CSKH" nữa. Trạng thái này suy ra lúc đọc (lưu ý mới hơn cuộc gọi liên lạc được gần
+# nhất), nên chỉ cần lưu một mốc khi nhân viên bấm "Bỏ ưu tiên".
+#
+# customer_care_profile.note_ack_at: lưu ý từ phiếu ghi TRƯỚC mốc này không còn ưu tiên nữa.
+databaseChangeLog:
+  - changeSet:
+      id: 062-1-care-note-ack-at
+      author: gms
+      comment: Mốc "Bỏ ưu tiên" cho lưu ý tự động từ phiếu ở màn CSKH
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - columnExists:
+                tableName: customer_care_profile
+                columnName: note_ack_at
+      changes:
+        - addColumn:
+            tableName: customer_care_profile
+            columns:
+              - column:
+                  name: note_ack_at
+                  type: DATETIME
+                  remarks: Bấm "Bỏ ưu tiên" lúc này — lưu ý từ phiếu ghi trước mốc này không còn ưu tiên
+      rollback:
+        - dropColumn:
+            tableName: customer_care_profile
+            columnName: note_ack_at
