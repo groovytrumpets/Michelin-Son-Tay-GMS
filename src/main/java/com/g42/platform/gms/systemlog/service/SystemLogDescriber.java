@@ -79,6 +79,8 @@ public final class SystemLogDescriber {
         rule("POST", "/api/warehouse/return-entries/\\d+/confirm", "Xác nhận phiếu hoàn hàng");
         rule("POST", "/api/warehouse/return-entries/items/\\d+/attachments", "Đính kèm chứng từ hoàn hàng");
         rule("POST", "/api/warehouse/stock-transfers", "Điều chuyển kho (trừ kho chuyển, cộng kho nhận)");
+        rule("POST", "/api/warehouse/stock-holds/reconcile", "Cân lại số hàng đang giữ của mặt hàng");
+        rule("POST", "/api/warehouse/stock-holds/release", "Nhả hàng giữ bị bỏ quên (phiếu/lịch đã huỷ, báo giá cũ)");
         // Kho — danh mục phụ
         rule("POST", "/api/warehouse/brand/create", "Thêm thương hiệu");
         rule("DELETE", "/api/warehouse/brand/\\d+", "Xoá thương hiệu");

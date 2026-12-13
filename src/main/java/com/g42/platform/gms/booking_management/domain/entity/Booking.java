@@ -31,6 +31,15 @@ public class Booking {
     private List<CatalogItem> services;
     private Integer queueOrder;
     private Integer estimateTime;
+    /**
+     * Báo giá gắn với lịch. PHẢI có ở đây dù màn quản lý lịch không dùng: mọi lần lưu
+     * đi qua domain → BookingJpa, field nào thiếu ở domain sẽ bị ghi đè thành NULL.
+     * Trước đây thiếu field này nên tự đánh "Không đến"/xếp hàng/đổi chỗ làm lịch mất
+     * liên kết báo giá, hàng giữ cho lịch thành mồ côi (job quét đêm không tìm ra lịch).
+     */
+    private Integer estimateId;
+    /** Cùng lý do với estimateId: thiếu thì mỗi lần lưu cột is_parts_sale bị đặt về false. */
+    private Boolean isPartsSale = false;
     /** Xưởng nhận lịch (Liquibase 044). */
     private Integer branchId;
 

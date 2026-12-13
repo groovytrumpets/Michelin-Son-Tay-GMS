@@ -11,8 +11,13 @@ import lombok.Data;
 @Data
 public class BookingLookupRequest {
     
+    /**
+     * Chỉ chặn ký tự lạ, KHÔNG ép theo một mẫu mã cụ thể: mã lịch hẹn đã đổi từ MST_XXXXXX sang
+     * &lt;mã xưởng&gt;-SX-0001 (12/12/2026) và mẫu cũ ở đây đã làm mọi lịch mới không check-in được.
+     * Mã không tồn tại thì lookup tự báo "Không tìm thấy booking".
+     */
     @NotBlank(message = "Mã booking là bắt buộc")
-    @Pattern(regexp = "^MST_[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6}$",
-             message = "Mã booking không hợp lệ (format: MST_XXXXXX)")
+    @Pattern(regexp = "^[A-Za-z0-9_-]{3,40}$",
+             message = "Mã lịch hẹn không hợp lệ (chỉ gồm chữ, số, dấu - hoặc _)")
     private String bookingCode;
 }
