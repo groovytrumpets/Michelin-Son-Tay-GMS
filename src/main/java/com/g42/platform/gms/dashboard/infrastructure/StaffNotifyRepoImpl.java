@@ -34,7 +34,9 @@ public class StaffNotifyRepoImpl implements StaffNotifyRepo {
     public void markAsRead(Integer notificationId) {
         StaffNotificationJpa staffNotificationJpa =  staffNotifyJpaRepo.findById(notificationId).orElse(null);
         if(staffNotificationJpa==null){
-            throw new NullPointerException("Staff Notification Not Found");
+            // Thông báo không còn (giao dịch tạo ra nó đã rollback, hoặc đã bị xoá): không có gì để
+            // đánh dấu. Trước đây ném NullPointerException → 500 → FE bật màn "mất kết nối máy chủ".
+            return;
         }
         staffNotificationJpa.setIsRead(true);
         staffNotifyJpaRepo.save(staffNotificationJpa);

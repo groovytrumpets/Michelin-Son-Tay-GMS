@@ -138,18 +138,28 @@ public class StockIssueService {
         // Tính reserved quantity từ allocation (chỉ SERVICE_TICKET)
         Map<Integer, BigDecimal> reservedByItem = buildReservedByItemMap(request);
 
-        // Kiểm tra tồn kho khả dụng = (quantity - reserved) + reserved đang muốn xuất
+        // Kiểm tra tồn kho khả dụng = (quantity - reserved) + reserved đang muốn xuất,
+        // NHƯNG không vượt tồn thật. Trước đây cộng thẳng phần phiếu này đang giữ vào "khả dụng":
+        // kho còn 0 mà phiếu vẫn giữ 1 (hàng đã xuất ở phiếu làm lại, số giữ bị lệch...) thì
+        // khả dụng thành 1 → xuất được → tồn âm. Gộp theo mặt hàng: 1 mặt hàng nhiều dòng (nhiều
+        // lô) phải so TỔNG cần xuất, không so từng dòng.
+        Map<Integer, BigDecimal> requestedByItem = new java.util.LinkedHashMap<>();
         for (CreateStockIssueRequest.IssueItemRequest item : request.getItems()) {
             itemQuantityPolicy.validateStockQuantity(item.getItemId(), item.getQuantity(), null);
-            BigDecimal available = inventoryRepo
-                    .findByWarehouseAndItem(request.getWarehouseId(), item.getItemId())
-                    .map(inv -> Qty.subFloorZero(inv.getQuantity(), inv.getReservedQuantity()))
+            requestedByItem.merge(item.getItemId(), Qty.nz(item.getQuantity()), BigDecimal::add);
+        }
+        for (Map.Entry<Integer, BigDecimal> requested : requestedByItem.entrySet()) {
+            Integer itemId = requested.getKey();
+            Optional<Inventory> inv = inventoryRepo.findByWarehouseAndItem(request.getWarehouseId(), itemId);
+            BigDecimal onHand = inv.map(i -> Qty.nz(i.getQuantity())).orElse(BigDecimal.ZERO);
+            BigDecimal free = inv.map(i -> Qty.subFloorZero(i.getQuantity(), i.getReservedQuantity()))
                     .orElse(BigDecimal.ZERO);
-            BigDecimal effectiveAvailable = available.add(reservedByItem.getOrDefault(item.getItemId(), BigDecimal.ZERO));
-            if (Qty.lt(effectiveAvailable, item.getQuantity())) {
+            BigDecimal effectiveAvailable = issuableQuantity(onHand, free,
+                    reservedByItem.getOrDefault(itemId, BigDecimal.ZERO));
+            if (Qty.lt(effectiveAvailable, requested.getValue())) {
                 throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
-                        "Không đủ tồn kho cho itemId=" + item.getItemId()
-                                + " (yêu cầu=" + Qty.text(item.getQuantity()) + ", khả dụng=" + Qty.text(effectiveAvailable) + ")");
+                        shortageMessage(itemId, request.getWarehouseId(), requested.getValue(),
+                                effectiveAvailable, onHand));
             }
         }
 
@@ -555,6 +565,16 @@ public class StockIssueService {
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
                             "Không tìm thấy tồn kho cho itemId=" + itemId));
 
+            // Chốt chặn cuối ngay lúc trừ (dòng tồn đã khoá): không bao giờ để tồn kho âm. Phiếu
+            // DRAFT có thể nằm chờ nhiều ngày; nếu trong lúc đó hàng đã ra khỏi kho theo đường
+            // khác thì báo rõ thay vì trừ xuống âm. Ném lỗi ở đây rollback cả phần trừ lô phía trên.
+            BigDecimal onHand = Qty.nz(inv.getQuantity());
+            if (Qty.lt(onHand, needed)) {
+                throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                        shortageMessage(itemId, issue.getWarehouseId(), needed,
+                                Qty.max(BigDecimal.ZERO, onHand), onHand));
+            }
+
             BigDecimal newQty = Qty.sub(inv.getQuantity(), needed);
             inv.setQuantity(newQty);
             inventoryRepo.save(inv);
@@ -588,7 +608,7 @@ public class StockIssueService {
 
             if (Qty.lt(inv.getReservedQuantity(), alloc.getQuantity())) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "Reserved quantity không hợp lệ cho allocation id=" + alloc.getAllocationId());
+                    reservedDriftMessage(alloc, inv.getReservedQuantity()));
             }
 
             // Giảm reserved (vì đã xuất thực)
@@ -627,6 +647,67 @@ public class StockIssueService {
         StockIssueResponse response = toResponse(findOrThrow(issueId));
         notifyManagersAboutStockIssue(issue, "Xác nhận phiếu xuất kho", "Phiếu xuất kho " + issue.getIssueCode() + " đã được xác nhận thành công.");
         return response;
+    }
+
+    /**
+     * Câu báo lỗi khi số "đang giữ" của kho (inventory.reserved_quantity) nhỏ hơn lượt giữ của
+     * chính phiếu này. Trước đây là "Reserved quantity không hợp lệ cho allocation id=1022" —
+     * người thu tiền không biết mặt hàng nào, cũng không biết phải làm gì.
+     *
+     * Số giữ thường lệch vì màn sửa mặt hàng trước 29/11/2026 gửi lại ô "Hàng giữ" lúc mở form
+     * (đè về 0). Gặp lỗi này ở phiếu bán linh kiện cũ chưa thu tiền thì rất hay là phiếu TRÙNG:
+     * hàng đã xuất ở một phiếu làm lại sau đó, thu tiền phiếu này sẽ xuất kho lần hai.
+     */
+    private String reservedDriftMessage(StockAllocation alloc, BigDecimal reservedNow) {
+        return "Không xuất kho được " + itemLabel(alloc.getItemId()) + " ở " + warehouseLabel(alloc.getWarehouseId())
+                + ": kho chỉ ghi đang giữ " + Qty.text(Qty.nz(reservedNow))
+                + " nhưng phiếu này giữ " + Qty.text(alloc.getQuantity()) + " (số giữ hàng bị lệch). "
+                + "Hãy kiểm tra phiếu này có phải phiếu trùng không — hàng có thể đã xuất ở phiếu khác; "
+                + "phiếu trùng thì huỷ phiếu. Nếu đúng là cần xuất, mở «Ai đang giữ hàng» của mặt hàng, "
+                + "bấm «Cân lại» rồi thanh toán lại.";
+    }
+
+    /**
+     * Số xuất được cho một mặt hàng ở một kho: phần chưa ai giữ + phần chính phiếu này đang giữ,
+     * nhưng không vượt tồn thật (tồn âm coi như 0). Lượt giữ chỉ là "đặt chỗ" trên hàng có thật —
+     * kho hết hàng thì giữ bao nhiêu cũng không xuất được.
+     */
+    static BigDecimal issuableQuantity(BigDecimal onHand, BigDecimal free, BigDecimal heldByThisIssue) {
+        BigDecimal physical = Qty.max(BigDecimal.ZERO, Qty.nz(onHand));
+        return Qty.min(physical, Qty.add(Qty.nz(free), Qty.nz(heldByThisIssue)));
+    }
+
+    private String shortageMessage(Integer itemId, Integer warehouseId, BigDecimal needed,
+                                   BigDecimal issuable, BigDecimal onHand) {
+        String message = "Không đủ hàng " + itemLabel(itemId) + " ở " + warehouseLabel(warehouseId)
+                + " để xuất: cần " + Qty.text(needed) + ", chỉ xuất được " + Qty.text(issuable)
+                + " (tồn thực tế " + Qty.text(Qty.nz(onHand)) + ").";
+        if (Qty.lt(onHand, needed)) {
+            message += " Trong kho không còn đủ hàng dù phiếu có giữ — hàng có thể đã xuất ở phiếu khác"
+                    + " (phiếu trùng) hoặc chưa nhập kho. Kiểm tra lại phiếu trước khi xuất.";
+        }
+        return message;
+    }
+
+    // Tên chỉ để làm đẹp câu báo lỗi — tra tên hỏng thì vẫn báo bằng mã
+    private String itemLabel(Integer itemId) {
+        try {
+            String name = partCatalogRepo.findNamesByIds(List.of(itemId)).get(itemId);
+            if (name != null && !name.isBlank()) return "«" + name + "»";
+        } catch (RuntimeException ignored) {
+            // rơi xuống mã
+        }
+        return "mặt hàng #" + itemId;
+    }
+
+    private String warehouseLabel(Integer warehouseId) {
+        try {
+            String name = warehouseRepo.findById(warehouseId).map(Warehouse::getWarehouseName).orElse(null);
+            if (name != null && !name.isBlank()) return name;
+        } catch (RuntimeException ignored) {
+            // rơi xuống mã
+        }
+        return "kho #" + warehouseId;
     }
 
     private void notifyManagersAboutStockIssue(StockIssue issue, String title, String message) {

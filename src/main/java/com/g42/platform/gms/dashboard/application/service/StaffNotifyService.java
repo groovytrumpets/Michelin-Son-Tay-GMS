@@ -11,12 +11,17 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.time.LocalDateTime;
 import java.util.List;
 
 @Service
 public class StaffNotifyService {
+    private static final Logger log = LoggerFactory.getLogger(StaffNotifyService.class);
     @Autowired
     private StaffNotifyRepo staffNotifyRepo;
     @Autowired
@@ -45,7 +50,34 @@ public class StaffNotifyService {
         staffNotification.setSentAt(LocalDateTime.now());
 
         StaffNotification saved = staffNotifyRepo.save(staffNotification);
-        sendNotification(saved);
+        sendAfterCommit(saved);
+    }
+
+    /**
+     * Chỉ đẩy WebSocket + Web Push khi dòng thông báo ĐÃ được lưu thật.
+     *
+     * Thông báo hay được tạo giữa một giao dịch lớn (VD thu tiền phiếu bán linh kiện → tạo và
+     * xác nhận phiếu xuất kho → báo quản lý). Trước đây đẩy ngay lúc save: nếu giao dịch đó lỗi
+     * và rollback thì dòng thông báo biến mất nhưng mọi người đã nhận "Phiếu xuất kho XK-... đã
+     * được xác nhận" — bấm vào là PUT /isReaded lỗi "Staff Notification Not Found".
+     */
+    private void sendAfterCommit(StaffNotification saved) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            sendNotification(saved);
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                try {
+                    sendNotification(saved);
+                } catch (RuntimeException e) {
+                    // Dữ liệu đã lưu xong; lỗi đẩy thông báo không được làm hỏng request
+                    log.warn("Không đẩy được thông báo #{} cho nhân viên {}: {}",
+                            saved.getNotificationId(), saved.getStaffId(), e.getMessage());
+                }
+            }
+        });
     }
     @Transactional
     public void createNotificationAssignAuto(Integer staffId, String title, String message, Integer sendBy,String url) {
