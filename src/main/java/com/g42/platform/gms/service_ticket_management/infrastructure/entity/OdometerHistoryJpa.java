@@ -48,6 +48,13 @@ public class OdometerHistoryJpa {
     
     @PrePersist
     protected void onCreate() {
-        recordedAt = LocalDateTime.now();
+        // Chỉ điền khi nơi ghi không tự đặt giờ: phiếu nhập bù / bổ sung số km sau ghi theo giờ xe vào
+        // xưởng thật, ghi đè bằng now() làm số km cũ thành "lần đo mới nhất" của xe.
+        if (recordedAt == null) {
+            recordedAt = LocalDateTime.now();
+        }
+        if (rollbackDetected == null) {
+            rollbackDetected = false;
+        }
     }
 }

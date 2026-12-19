@@ -73,8 +73,10 @@ public class ServiceTicketAdvisorController {
     @PutMapping("/tickets/{ticketCode}")
     public ResponseEntity<ApiResponse<ServiceTicketDetailResponse>> updateEstimate(
             @PathVariable String ticketCode,
-            @RequestBody @jakarta.validation.Valid UpdateServiceTicketRequest request) {
-        return ResponseEntity.ok(ApiResponses.success(advisorService.updateEstimate(ticketCode, request)));
+            @RequestBody @jakarta.validation.Valid UpdateServiceTicketRequest request,
+            @AuthenticationPrincipal StaffPrincipal principal) {
+        return ResponseEntity.ok(ApiResponses.success(advisorService.updateEstimate(ticketCode, request,
+                principal == null ? null : principal.getStaffId())));
     }
 
 

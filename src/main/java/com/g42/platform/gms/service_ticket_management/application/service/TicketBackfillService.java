@@ -503,8 +503,9 @@ public class TicketBackfillService {
         if (odometerKm == null) {
             return null;
         }
-        if (odometerKm < 0 || odometerKm > ODOMETER_MAX_KM) {
-            throw new IllegalArgumentException("Số ki-lô-mét phải từ 0 đến 9.999.999.");
+        // odometer_history.reading có CHECK (reading > 0) — để số 0 xuống DB là lỗi 500.
+        if (odometerKm < 1 || odometerKm > ODOMETER_MAX_KM) {
+            throw new IllegalArgumentException("Số ki-lô-mét phải từ 1 đến 9.999.999.");
         }
         if (vehicleId == null) {
             throw new IllegalArgumentException("Cần nhập biển số xe trước khi ghi số ki-lô-mét.");

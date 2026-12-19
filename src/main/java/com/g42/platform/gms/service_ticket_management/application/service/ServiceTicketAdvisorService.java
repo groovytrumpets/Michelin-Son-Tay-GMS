@@ -6,6 +6,7 @@ import com.g42.platform.gms.booking.customer.domain.repository.BookingRepository
 import com.g42.platform.gms.dashboard.application.service.StaffNotifyService;
 import com.g42.platform.gms.service_ticket_management.api.dto.manage.ServiceTicketDetailResponse;
 import com.g42.platform.gms.service_ticket_management.api.dto.manage.UpdateServiceTicketRequest;
+import com.g42.platform.gms.service_ticket_management.domain.entity.OdometerReading;
 import com.g42.platform.gms.service_ticket_management.domain.entity.ServiceTicket;
 import com.g42.platform.gms.service_ticket_management.domain.enums.TicketStatus;
 import com.g42.platform.gms.service_ticket_management.domain.exception.CheckInException;
@@ -156,7 +157,7 @@ public class ServiceTicketAdvisorService {
 
     /** Advisor cập nhật dịch vụ/báo giá khi ticket đang DRAFT. */
     @Transactional
-    public ServiceTicketDetailResponse updateEstimate(String ticketCode, UpdateServiceTicketRequest request) {
+    public ServiceTicketDetailResponse updateEstimate(String ticketCode, UpdateServiceTicketRequest request, Integer staffId) {
         ServiceTicket ticket = findTicket(ticketCode);
         TicketStatus current = ticket.getTicketStatus();
         if (current == TicketStatus.CANCELLED) {
@@ -236,9 +237,11 @@ public class ServiceTicketAdvisorService {
         if (!willHavePhone && !willHavePlate) {
             throw CheckInException.field("customerPhone", "Cần nhập số điện thoại hoặc biển số xe.");
         }
+        // Cột odometer_history.reading có CHECK (reading > 0): số 0 phải chặn ở đây, để MySQL từ chối
+        // thì cả lần lưu phiếu thành lỗi 500 "Máy chủ gặp lỗi".
         if (request.getOdometerKm() != null
-                && (request.getOdometerKm() < 0 || request.getOdometerKm() > ODOMETER_MAX_KM)) {
-            throw CheckInException.field("odometerKm", "Số ki-lô-mét phải từ 0 đến 9.999.999.");
+                && (request.getOdometerKm() < 1 || request.getOdometerKm() > ODOMETER_MAX_KM)) {
+            throw CheckInException.field("odometerKm", "Số ki-lô-mét phải từ 1 đến 9.999.999.");
         }
         if (customer != null) {
             customerRepository.save(customer);
@@ -316,21 +319,7 @@ public class ServiceTicketAdvisorService {
             if (ticket.getVehicleId() == null) {
                 throw CheckInException.field("odometerKm", "Cần nhập biển số xe trước khi ghi số ki-lô-mét.");
             }
-            java.util.List<com.g42.platform.gms.service_ticket_management.domain.entity.OdometerReading> readings =
-                    odometerReadingRepo.findByServiceTicketId(ticket.getServiceTicketId());
-            if (!readings.isEmpty()) {
-                com.g42.platform.gms.service_ticket_management.domain.entity.OdometerReading reading = readings.get(0);
-                reading.setReading(request.getOdometerKm());
-                odometerReadingRepo.save(reading);
-            } else {
-                com.g42.platform.gms.service_ticket_management.domain.entity.OdometerReading newReading =
-                        new com.g42.platform.gms.service_ticket_management.domain.entity.OdometerReading();
-                newReading.setVehicleId(ticket.getVehicleId());
-                newReading.setReading(request.getOdometerKm());
-                newReading.setRecordedAt(LocalDateTime.now());
-                newReading.setServiceTicketId(ticket.getServiceTicketId());
-                odometerReadingRepo.save(newReading);
-            }
+            saveTicketOdometer(ticket, request.getOdometerKm(), staffId);
         }
 
         // Update service ticket specific fields
@@ -469,6 +458,56 @@ public class ServiceTicketAdvisorService {
                 .orElseThrow(() -> new CheckInException("Không tìm thấy service ticket: " + ticketCode));
     }
 
+
+    /**
+     * Ghi số km của CHÍNH phiếu này: phiếu đã có dòng odometer_history thì sửa số, chưa có thì thêm dòng.
+     * Cột recorded_by là NOT NULL (khoá ngoại staff_profile): thiếu người ghi thì MySQL từ chối, cả lần
+     * lưu phiếu rollback và màn hình chỉ báo "Máy chủ gặp lỗi" — lỗi của phiếu ST-NB-0018 (nhập bù,
+     * chưa có số km) khi sửa Ki-lô-mét ngày 19/12/2026.
+     */
+    private void saveTicketOdometer(ServiceTicket ticket, int km, Integer staffId) {
+        java.util.List<OdometerReading> readings = odometerReadingRepo.findByServiceTicketId(ticket.getServiceTicketId());
+        if (!readings.isEmpty()) {
+            OdometerReading reading = readings.get(0);
+            if (java.util.Objects.equals(reading.getReading(), km)) {
+                return;
+            }
+            reading.setReading(km);
+            if (reading.getPreviousReading() != null) {
+                reading.setRollbackDetected(km < reading.getPreviousReading());
+            }
+            odometerReadingRepo.save(reading);
+            return;
+        }
+
+        Integer recordedBy = staffId != null ? staffId : ticket.getCreatedBy();
+        if (recordedBy == null) {
+            throw CheckInException.field("odometerKm",
+                    "Không xác định được nhân viên ghi số ki-lô-mét. Hãy đăng nhập lại rồi lưu.");
+        }
+        // Số km thuộc lần xe vào xưởng của phiếu (phiếu nhập bù / bổ sung sau): ghi theo giờ nhận xe,
+        // không phải lúc bấm lưu — không thì nó thành "lần đo mới nhất" của xe, đè lên các phiếu sau.
+        LocalDateTime at = ticket.getReceivedAt() != null ? ticket.getReceivedAt()
+                : ticket.getCreatedAt() != null ? ticket.getCreatedAt() : LocalDateTime.now();
+
+        OdometerReading reading = new OdometerReading();
+        reading.setVehicleId(ticket.getVehicleId());
+        reading.setServiceTicketId(ticket.getServiceTicketId());
+        reading.setReading(km);
+        reading.setRecordedAt(at);
+        reading.setRecordedBy(recordedBy);
+        reading.setRollbackDetected(false);
+        // Như lúc check-in: so với lần đo trước đó của xe để đánh dấu tua đồng hồ. Lần đo mới nhất mà
+        // lại SAU giờ nhận xe của phiếu này thì không phải "lần trước" — bỏ qua.
+        odometerReadingRepo.findLatestByVehicleId(ticket.getVehicleId())
+                .filter(prev -> prev.getReading() != null
+                        && (prev.getRecordedAt() == null || !prev.getRecordedAt().isAfter(at)))
+                .ifPresent(prev -> {
+                    reading.setPreviousReading(prev.getReading());
+                    reading.setRollbackDetected(km < prev.getReading());
+                });
+        odometerReadingRepo.save(reading);
+    }
 
     private void requireStatus(ServiceTicket ticket, TicketStatus required) {
         if (ticket.getTicketStatus() != required) {

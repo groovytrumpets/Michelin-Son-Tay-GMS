@@ -289,11 +289,19 @@ public class ServiceTicketManageService {
             }
         }
 
-        // Odometer
+        // Odometer: số km ghi cho CHÍNH phiếu này; phiếu chưa có thì mới lấy lần đo mới nhất của xe.
+        // Trước đây luôn lấy lần mới nhất của xe nên mở một phiếu cũ thấy số km của lần sau, in ra sai.
         if (ticket.getVehicleId() != null) {
-            Optional<OdometerReading> latestOdometer = odometerRepo.findLatestByVehicleId(ticket.getVehicleId());
-            if (latestOdometer.isPresent()) {
-                response.setOdometerReading(latestOdometer.get().getReading());
+            Integer ownReading = odometerRepo.findByServiceTicketId(ticket.getServiceTicketId()).stream()
+                    .map(OdometerReading::getReading)
+                    .filter(java.util.Objects::nonNull)
+                    .findFirst()
+                    .orElse(null);
+            if (ownReading != null) {
+                response.setOdometerReading(ownReading);
+            } else {
+                odometerRepo.findLatestByVehicleId(ticket.getVehicleId())
+                        .ifPresent(latest -> response.setOdometerReading(latest.getReading()));
             }
         }
 

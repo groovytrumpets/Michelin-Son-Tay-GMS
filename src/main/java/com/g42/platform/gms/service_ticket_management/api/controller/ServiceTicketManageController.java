@@ -198,9 +198,11 @@ public class ServiceTicketManageController {
     @PutMapping("/tickets/{ticketCode}")
     public ResponseEntity<ApiResponse<ServiceTicketDetailResponse>> editServiceTicket(
             @PathVariable String ticketCode,
-            @RequestBody UpdateServiceTicketRequest request) {
+            @RequestBody UpdateServiceTicketRequest request,
+            @AuthenticationPrincipal StaffPrincipal principal) {
         return ResponseEntity.ok(ApiResponses.success(
-                serviceTicketAdvisorService.updateEstimate(ticketCode, request)));
+                serviceTicketAdvisorService.updateEstimate(ticketCode, request,
+                        principal == null ? null : principal.getStaffId())));
     }
 
     /** Advisor/lễ tân đặt thời gian hẹn lấy xe dự kiến */
