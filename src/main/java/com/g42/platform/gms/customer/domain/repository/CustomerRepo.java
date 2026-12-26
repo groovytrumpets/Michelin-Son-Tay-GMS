@@ -18,8 +18,10 @@ public interface CustomerRepo {
 
     Page<CustomerProfile> getListOfCustomers(int page,int size, LocalDate date, Boolean isGuest, String search, String status);
 
+    /** Hồ sơ khách, không đòi khách phải có tài khoản đăng nhập (customer_auth). */
     CustomerProfile findProflieById(Integer customerId);
 
+    /** Tài khoản đăng nhập của khách; null với khách vãng lai chưa có tài khoản. */
     CustomerAuth findAuthById(Integer customerId);
 
     boolean updateCustomer(Integer customerId, CustomerProfile customerProfile, CustomerAuth customerAuth);
@@ -28,6 +30,9 @@ public interface CustomerRepo {
 
     /** Ném lỗi nếu mã khách hàng đã được hồ sơ khác sử dụng. */
     void ensureCustomerCodeAvailable(String customerCode, Integer selfCustomerId);
+
+    /** Mã khách hàng đã được hồ sơ khác sử dụng chưa. */
+    boolean isCustomerCodeTaken(String customerCode, Integer selfCustomerId);
 
     /** Ném lỗi nếu email đã được hồ sơ khác sử dụng — email là định danh đăng nhập nên phải duy nhất. */
     void ensureEmailAvailable(String email, Integer selfCustomerId);

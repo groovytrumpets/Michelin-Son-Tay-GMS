@@ -178,13 +178,18 @@ public class CustomerRepoImpl implements CustomerRepo {
 
     @Override
     public void ensureCustomerCodeAvailable(String customerCode, Integer selfCustomerId) {
-        if (customerCode == null || customerCode.isBlank()) return;
-        customerProfileJpaRepo.findByCustomerCodeIgnoreCase(customerCode.trim()).ifPresent(other -> {
-            if (!other.getCustomerId().equals(selfCustomerId)) {
-                throw new CustomerException("Mã khách hàng đã tồn tại: " + customerCode,
-                        CustomerErrorCode.INVALID_CUSTOMER_PROFILE);
-            }
-        });
+        if (isCustomerCodeTaken(customerCode, selfCustomerId)) {
+            throw new CustomerException("Mã khách hàng đã tồn tại: " + customerCode,
+                    CustomerErrorCode.INVALID_CUSTOMER_PROFILE);
+        }
+    }
+
+    @Override
+    public boolean isCustomerCodeTaken(String customerCode, Integer selfCustomerId) {
+        if (customerCode == null || customerCode.isBlank()) return false;
+        return customerProfileJpaRepo.findByCustomerCodeIgnoreCase(customerCode.trim())
+                .filter(other -> !other.getCustomerId().equals(selfCustomerId))
+                .isPresent();
     }
 
     /** SĐT / email rỗng lưu thành NULL để nhiều hồ sơ "chưa có" không vướng ràng buộc duy nhất. */
@@ -385,8 +390,11 @@ public class CustomerRepoImpl implements CustomerRepo {
     @Override
     public CustomerProfile findProflieById(Integer customerId) {
         CustomerProfileJpa customerProfileJpa = customerProfileJpaRepo.findByCustomerId(customerId);
-        CustomerAuthJpa customerAuthJpa = customerAuthJpaRepo.findByCustomerId(customerId);
-        if (customerProfileJpa==null||customerAuthJpa==null) throw new CustomerException("Customer not found!", CustomerErrorCode.INVALID_CUSTOMER_PROFILE);
+        // Không đòi customer_auth: khách tạo lúc đặt lịch/tiếp nhận/nhập bù chỉ có hồ sơ, chưa có
+        // tài khoản đăng nhập, mà vẫn phải sửa được. Chỗ nào cần tài khoản thì tự kiểm tra.
+        if (customerProfileJpa == null) {
+            throw new CustomerException("Không tìm thấy khách hàng " + customerId, CustomerErrorCode.INVALID_ID);
+        }
 
         CustomerProfile profile = customerJpaMapper.toDomain(customerProfileJpa);
         copyPartnerFieldsToDomain(customerProfileJpa, profile);

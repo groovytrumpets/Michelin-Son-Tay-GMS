@@ -12,6 +12,7 @@ import lombok.Setter;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.List;
 @Getter
 @Setter
 @NoArgsConstructor
@@ -66,4 +67,11 @@ public class CustomerUpdateDto {
     private String contactPhone;
     private String contactEmail;
     private String contactAddress;
+
+    /**
+     * Tên các ô người dùng đã XOÁ TRẮNG. Trường gửi null nghĩa là "giữ nguyên" (màn cũ chỉ gửi
+     * vài trường), nên xoá trắng phải nói rõ ở đây — nếu không, địa chỉ/ngày sinh cũ vẫn còn
+     * dù màn hình báo lưu thành công. Danh sách ô cho phép xoá: CustomerService.CLEARABLE_FIELDS.
+     */
+    private List<String> clearFields;
 }
