@@ -7,9 +7,11 @@ import com.g42.platform.gms.branch.service.BranchDirectory;
 import com.g42.platform.gms.branch.service.TicketNumberService;
 import com.g42.platform.gms.common.enums.EstimateEnum;
 import com.g42.platform.gms.estimation.api.internal.EstimateInternalApi;
+import com.g42.platform.gms.estimation.app.service.EstimateHoldSyncService;
 import com.g42.platform.gms.estimation.app.service.EstimateService;
 import com.g42.platform.gms.estimation.app.service.StockAllocationService;
 import com.g42.platform.gms.estimation.domain.entity.Estimate;
+import com.g42.platform.gms.estimation.domain.repository.EstimateItemRepository;
 import com.g42.platform.gms.service_ticket_management.api.dto.assign.AssignStaffDto;
 import com.g42.platform.gms.service_ticket_management.api.dto.assign.AvailableStaffDto;
 import com.g42.platform.gms.service_ticket_management.api.dto.parts_sale.PartsSaleCreateDto;
@@ -28,8 +30,10 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -62,6 +66,8 @@ public class PartsSaleService {
     private final EstimateInternalApi estimateInternalApi;
     private final EstimateService estimateService;
     private final StockAllocationService stockAllocationService;
+    private final EstimateHoldSyncService estimateHoldSyncService;
+    private final EstimateItemRepository estimateItemRepository;
     private final BillingService billingService;
     private final BookingRepository bookingRepository;
     private final WalkInCustomerService walkInCustomerService;
@@ -114,7 +120,10 @@ public class PartsSaleService {
             estimateInternalApi.linkEstimateToServiceTicket(dto.getEstimateId(), ticketId);
         }
 
-        // Giữ hàng (RESERVED) — createStockAllocation tự bỏ qua nếu báo giá đã có allocation
+        // Báo giá sửa tại chỗ sau lần giữ trước (đổi SL, kho, xoá dòng): bỏ lượt giữ cũ không còn khớp
+        estimateHoldSyncService.dropOutdatedHolds(dto.getEstimateId());
+
+        // Giữ hàng (RESERVED) — createStockAllocation tự bỏ qua dòng nào đã có allocation
         stockAllocationService.createStockAllocation(dto.getEstimateId(), staffId);
 
         return new PartsSaleTicketDto(
@@ -144,6 +153,7 @@ public class PartsSaleService {
         if (alreadyBilled != null) {
             return alreadyBilled;
         }
+        requireSellableLines(dto.getEstimateId());
 
         // Gọi lại (hoặc lần đầu) bước giữ hàng — an toàn với double-click
         PartsSaleTicketDto held = holdPartsSale(dto, staffId);
@@ -338,6 +348,20 @@ public class PartsSaleService {
         }
         String trimmed = value.trim();
         return trimmed.isEmpty() ? null : trimmed;
+    }
+
+    /** Báo giá đã xoá hết dòng thì không lập hoá đơn: ra phiếu trống 0đ, không biết đã bán gì. */
+    private void requireSellableLines(Integer estimateId) {
+        if (estimateId == null) {
+            return; // requireDraftEstimate báo thiếu báo giá ngay sau đó
+        }
+        boolean hasLine = estimateItemRepository.findByEstimateId(estimateId).stream()
+                .anyMatch(line -> !Boolean.TRUE.equals(line.getIsRemoved()) && !Boolean.FALSE.equals(line.getIsChecked()));
+        if (!hasLine) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Báo giá không còn dòng hàng nào (các dòng đã bị xoá) nên chưa chốt được phiếu. "
+                            + "Thêm hàng vào báo giá rồi chốt lại, hoặc huỷ phiếu nếu không bán nữa.");
+        }
     }
 
     private Estimate requireDraftEstimate(PartsSaleCreateDto dto) {

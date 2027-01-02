@@ -70,6 +70,7 @@ public class EstimateService {
 
     private final PromotionInternalApi promotionInternalApi;
     private final StockAllocationRepository stockAllocationRepository;
+    private final EstimateHoldSyncService estimateHoldSyncService;
     private final StockAllocationDtoMapper stockAllocationDtoMapper;
     private final BookingManageInternalApi bookingManageInternalApi;
 
@@ -395,6 +396,7 @@ public class EstimateService {
 
         estimateItemRepository.saveAll(toSave);
         syncSerialReservations(estimateId);
+        estimateHoldSyncService.releaseRemovedLines(estimateId);
         BigDecimal totalPrice = toSave.stream()
                 .filter(item -> Boolean.TRUE.equals(item.getIsChecked()))
                 .filter(item -> Boolean.FALSE.equals(item.getIsRemoved()))
@@ -1029,6 +1031,8 @@ public class EstimateService {
         EstimateItem saved = estimateItemRepository.save(estimateItem);
         //todo: recalculate
         syncSerialReservations(saved.getEstimateId());
+        // Xoá dòng đang giữ hàng thì trả hàng về kho luôn, kẻo lúc thu tiền vẫn xuất món đã xoá (ST-BH-0019)
+        estimateHoldSyncService.releaseRemovedLines(saved.getEstimateId());
         List<EstimateItem> allItems = estimateItemRepository.findByEstimateId(saved.getEstimateId());
         BigDecimal totalPrice = allItems.stream()
                 .filter(i -> Boolean.TRUE.equals(i.getIsChecked()))

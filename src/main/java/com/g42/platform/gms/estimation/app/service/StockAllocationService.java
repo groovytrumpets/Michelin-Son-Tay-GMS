@@ -12,11 +12,6 @@ import com.g42.platform.gms.estimation.domain.repository.StockAllocationReposito
 import com.g42.platform.gms.warehouse.api.internal.WarehouseInternalApi;
 import com.g42.platform.gms.warehouse.app.service.inventory.InventoryService;
 import lombok.RequiredArgsConstructor;
-import com.g42.platform.gms.marketing.service_combo.infrastructure.entity.ComboItemJpa;
-import com.g42.platform.gms.marketing.service_combo.infrastructure.repository.ComboItemRepoJpa;
-import com.g42.platform.gms.warehouse.domain.enums.CatalogItemType;
-import com.g42.platform.gms.warehouse.infrastructure.entity.CatalogItemJpa;
-import com.g42.platform.gms.warehouse.infrastructure.repository.CatalogItemJpaRepo;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -36,8 +31,7 @@ public class StockAllocationService {
     private final StockAllocationDtoMapper stockAllocationDtoMapper;
     private final WarehouseInternalApi warehouseInternalApi;
     private final InventoryService inventoryService;
-    private final ComboItemRepoJpa comboItemRepoJpa;
-    private final CatalogItemJpaRepo catalogItemJpaRepo;
+    private final EstimateHoldSyncService estimateHoldSyncService;
     private final com.g42.platform.gms.warehouse.app.service.serial.ItemSerialService itemSerialService;
 
     @Transactional
@@ -110,58 +104,7 @@ public class StockAllocationService {
                 if (!hasAllocationInChain) {
                     System.out.println("Đây là món đồ mới tinh: " + newItem.getItemName());
 
-                    List<ComboItemJpa> comboSubItems = newItem.getItemId() != null ? comboItemRepoJpa.findAllByComboId(newItem.getItemId()) : null;
-                    if (comboSubItems != null && !comboSubItems.isEmpty()) {
-                        Integer warehouseId = newItem.getWarehouseId() != null ? newItem.getWarehouseId() : 1;
-                        BigDecimal parentQty = newItem.getQuantity() != null ? newItem.getQuantity() : BigDecimal.ONE;
-
-                        for (ComboItemJpa subItem : comboSubItems) {
-                            if (subItem.getIncludedItemId() == null) continue;
-                            CatalogItemJpa catalogItem = catalogItemJpaRepo.findById(subItem.getIncludedItemId()).orElse(null);
-                            if (catalogItem != null && catalogItem.getItemType() == CatalogItemType.SERVICE) continue;
-
-                            StockAllocation stockAllocation = new StockAllocation();
-                            stockAllocation.setServiceTicketId(newEstimate.getServiceTicketId());
-                            stockAllocation.setEstimateItemId(newItem.getId());
-                            stockAllocation.setWarehouseId(warehouseId);
-                            stockAllocation.setItemId(subItem.getIncludedItemId());
-                            stockAllocation.setEntryItemId(subItem.getEntryItemId() != null ? subItem.getEntryItemId() : newItem.getEntryItemId());
-                            stockAllocation.setQuantity(parentQty.multiply(BigDecimal.valueOf(subItem.getQuantity() != null ? subItem.getQuantity() : 1)));
-                            stockAllocation.setEstimateId(estimateId);
-                            stockAllocation.setStatus("RESERVED");
-                            stockAllocation.setCreatedBy(staffId);
-                            stockAllocation.setCreatedAt(Instant.now());
-
-                            StockAllocation savedStockAllocation = stockAllocationRepository.createNewAllocation(stockAllocation);
-                            stockAllocations.add(savedStockAllocation);
-
-                            inventoryService.increaseReservedQuantity(
-                                    savedStockAllocation.getItemId(),
-                                    savedStockAllocation.getWarehouseId(),
-                                    savedStockAllocation.getQuantity()
-                            );
-                        }
-                    } else if (newItem.getWarehouseId() != null) {
-                        StockAllocation stockAllocation = new StockAllocation();
-                        stockAllocation.setServiceTicketId(newEstimate.getServiceTicketId());
-                        stockAllocation.setEstimateItemId(newItem.getId());
-                        stockAllocation.setWarehouseId(newItem.getWarehouseId());
-                        stockAllocation.setItemId(newItem.getItemId());
-                        stockAllocation.setEntryItemId(newItem.getEntryItemId());
-                        stockAllocation.setQuantity(newItem.getQuantity());
-                        stockAllocation.setEstimateId(estimateId);
-                        stockAllocation.setStatus("RESERVED");
-                        stockAllocation.setCreatedBy(staffId);
-                        stockAllocation.setCreatedAt(Instant.now());
-                        StockAllocation savedStockAllocation = stockAllocationRepository.createNewAllocation(stockAllocation);
-                        stockAllocations.add(savedStockAllocation);
-
-                        inventoryService.increaseReservedQuantity(
-                                savedStockAllocation.getItemId(),
-                                savedStockAllocation.getWarehouseId(),
-                                savedStockAllocation.getQuantity()
-                        );
-                    }
+                    reserveLine(newEstimate, newItem, staffId, stockAllocations);
                 }
             }
         }
@@ -173,64 +116,38 @@ public class StockAllocationService {
             for (EstimateItem estimateItem : estimateItems) {
                 if (estimateItem.getItemId() != null && Boolean.FALSE.equals(estimateItem.getIsRemoved())
                         && shouldAllocateItem(estimateItem, estimateItemIdsWithActiveAllocation)) {
-                    List<ComboItemJpa> comboSubItems = comboItemRepoJpa.findAllByComboId(estimateItem.getItemId());
-                    if (comboSubItems != null && !comboSubItems.isEmpty()) {
-                        Integer warehouseId = estimateItem.getWarehouseId() != null ? estimateItem.getWarehouseId() : 1;
-                        BigDecimal parentQty = estimateItem.getQuantity() != null ? estimateItem.getQuantity() : BigDecimal.ONE;
-
-                        for (ComboItemJpa subItem : comboSubItems) {
-                            if (subItem.getIncludedItemId() == null) continue;
-                            CatalogItemJpa catalogItem = catalogItemJpaRepo.findById(subItem.getIncludedItemId()).orElse(null);
-                            if (catalogItem != null && catalogItem.getItemType() == CatalogItemType.SERVICE) continue;
-
-                            StockAllocation stockAllocation = new StockAllocation();
-                            stockAllocation.setServiceTicketId(newEstimate.getServiceTicketId());
-                            stockAllocation.setEstimateItemId(estimateItem.getId());
-                            stockAllocation.setWarehouseId(warehouseId);
-                            stockAllocation.setItemId(subItem.getIncludedItemId());
-                            stockAllocation.setEntryItemId(subItem.getEntryItemId() != null ? subItem.getEntryItemId() : estimateItem.getEntryItemId());
-                            stockAllocation.setQuantity(parentQty.multiply(BigDecimal.valueOf(subItem.getQuantity() != null ? subItem.getQuantity() : 1)));
-                            stockAllocation.setEstimateId(estimateId);
-                            stockAllocation.setStatus("RESERVED");
-                            stockAllocation.setCreatedBy(staffId);
-                            stockAllocation.setCreatedAt(Instant.now());
-
-                            StockAllocation savedStockAllocation = stockAllocationRepository.createNewAllocation(stockAllocation);
-                            stockAllocations.add(savedStockAllocation);
-
-                            inventoryService.increaseReservedQuantity(
-                                    savedStockAllocation.getItemId(),
-                                    savedStockAllocation.getWarehouseId(),
-                                    savedStockAllocation.getQuantity()
-                            );
-                        }
-                    } else if (estimateItem.getWarehouseId() != null) {
-                        StockAllocation stockAllocation = new StockAllocation();
-                        stockAllocation.setServiceTicketId(newEstimate.getServiceTicketId());
-                        stockAllocation.setEstimateItemId(estimateItem.getId());
-                        stockAllocation.setWarehouseId(estimateItem.getWarehouseId());
-                        stockAllocation.setItemId(estimateItem.getItemId());
-                        stockAllocation.setEntryItemId(estimateItem.getEntryItemId());
-                        stockAllocation.setQuantity(estimateItem.getQuantity());
-                        stockAllocation.setEstimateId(estimateId);
-                        stockAllocation.setStatus("RESERVED");
-                        stockAllocation.setCreatedBy(staffId);
-                        stockAllocation.setCreatedAt(Instant.now());
-
-                        StockAllocation savedStockAllocation = stockAllocationRepository.createNewAllocation(stockAllocation);
-                        stockAllocations.add(savedStockAllocation);
-
-                        inventoryService.increaseReservedQuantity(
-                                savedStockAllocation.getItemId(),
-                                savedStockAllocation.getWarehouseId(),
-                                savedStockAllocation.getQuantity()
-                        );
-                    }
+                    reserveLine(newEstimate, estimateItem, staffId, stockAllocations);
                 }
             }
         }
 
         return stockAllocations.stream().map(stockAllocationDtoMapper::toDto).toList();
+    }
+
+    /** Giữ hàng cho một dòng báo giá (combo thì giữ từng món con) và cộng vào số đang giữ của kho. */
+    private void reserveLine(Estimate estimate, EstimateItem line, Integer staffId, List<StockAllocation> stockAllocations) {
+        for (EstimateHoldSyncService.PlannedHold hold : estimateHoldSyncService.planHolds(line)) {
+            StockAllocation stockAllocation = new StockAllocation();
+            stockAllocation.setServiceTicketId(estimate.getServiceTicketId());
+            stockAllocation.setEstimateItemId(line.getId());
+            stockAllocation.setWarehouseId(hold.warehouseId());
+            stockAllocation.setItemId(hold.itemId());
+            stockAllocation.setEntryItemId(hold.entryItemId());
+            stockAllocation.setQuantity(hold.quantity());
+            stockAllocation.setEstimateId(line.getEstimateId());
+            stockAllocation.setStatus("RESERVED");
+            stockAllocation.setCreatedBy(staffId);
+            stockAllocation.setCreatedAt(Instant.now());
+
+            StockAllocation savedStockAllocation = stockAllocationRepository.createNewAllocation(stockAllocation);
+            stockAllocations.add(savedStockAllocation);
+
+            inventoryService.increaseReservedQuantity(
+                    savedStockAllocation.getItemId(),
+                    savedStockAllocation.getWarehouseId(),
+                    savedStockAllocation.getQuantity()
+            );
+        }
     }
 
     /**
@@ -330,7 +247,10 @@ public class StockAllocationService {
             if ("COMMITTED".equals(deletedAlloc.getStatus())) {
                 continue;
             }
-            inventoryService.decreaseReservedQuantity(deletedAlloc.getItemId(),deletedAlloc.getWarehouseId(),deletedAlloc.getQuantity());
+            // Bản RELEASED đã trả số giữ về kho lúc nhả rồi, trừ lần nữa là ăn vào phần phiếu khác đang giữ
+            if ("RESERVED".equals(deletedAlloc.getStatus())) {
+                inventoryService.decreaseReservedQuantity(deletedAlloc.getItemId(),deletedAlloc.getWarehouseId(),deletedAlloc.getQuantity());
+            }
             stockAllocationRepository.delete(deletedAlloc);
             itemSerialService.releaseByEstimateItems(Collections.singletonList(deletedAlloc.getEstimateItemId()));
         }
